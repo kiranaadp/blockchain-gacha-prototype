@@ -98,15 +98,23 @@ php vendor/bin/phpunit --testdox
 ```
 
 Output aktual (`PHP 8.4.27`, `PHPUnit 12.5.48`, `sqlite :memory:`):
-- **Total**: **OK (`17 tests`, `333 assertions`)**, durasi `17.726s`
+- **Total**: **OK (`19 tests`, `358 assertions`)**, durasi `16.149s`
 - `ApiDatabaseIntegration` (2 tests) — PASSED
 - `BlockchainRelayer` (3 tests) — PASSED
-- `Esp32MqttIntegration` (5 tests, termasuk `Real tcp mqtt broker qos1 roundtrip settles pull without mock`) — PASSED
-- `MidtransIntegration` (4 tests) — PASSED
+- `Esp32MqttIntegration` (6 tests, termasuk `Real tcp mqtt broker qos1 roundtrip settles pull without mock` dan `Operator api and cli reconcile unknown job end to end`) — PASSED
+- `MidtransIntegration` (5 tests, termasuk `Concurrent inflight idempotency slot rejects second charge` dan cleanup slot `CREATING` setelah 503) — PASSED
 - `PullApi` (1 test) — PASSED
 - `Example` (2 tests) — PASSED
 
-### B. Pengujian Real TCP MQTT Broker QoS 1 (`iot/mqtt-e2e/`)
+### B. Verifikasi Live Midtrans Sandbox API (`MidtransService`)
+
+Selain skenario `Http::fake()` di PHPUnit (termasuk replay webhook 35x), `MidtransService::chargeTopup` dan `getTransactionStatus` telah diuji langsung terhadap `https://api.sandbox.midtrans.com` dengan kredensial sandbox:
+- **Order ID**: `GCH-SBX-20261210191956-8b5b32` (`bank_transfer` BCA VA `Rp10.000`)
+- **`POST /v2/charge`**: `status_code = "201"`, `transaction_id = "079270eb-adc8-4288-b534-be8f700e7532"`, `transaction_status = "pending"`, `va_numbers_count = 1`
+- **`GET /v2/{order_id}/status`**: `status_code = "201"`, `transaction_status = "pending"`
+- *Catatan*: Webhook settlement otomatis sesudah pembayaran manual di Simulator Midtrans Sandbox UI belum dipicu langsung dari Sandbox ke localhost; pemrosesan webhook SHA-512 + verifikasi status + idempotensi 35x diuji di PHPUnit dengan `Http::fake()`.
+
+### C. Pengujian Real TCP MQTT Broker QoS 1 (`iot/mqtt-e2e/`)
 
 Selain tes mock/unit, harness broker TCP Aedes (`iot/mqtt-e2e/qos1-broker-harness.mjs`) menjalankan pertukaran paket MQTT 3.1.1 QoS 1 nyata (`PUBLISH` + `PUBACK` + persistent session `clean = false`):
 - **Integrasi dengan Laravel `PhpMqttPublisher` & `PhpMqtt\Client\MqttClient`** (`Esp32MqttIntegrationTest`): mempublikasikan `cmd/dispense` (`qos=1`), menerima `telemetry/dispense` (`ACTUATING` & `DISPENSED`, `qos=1`), memverifikasi `pubacks >= 3`, dan menyelesaikan settlement saldo 1x di database.
@@ -162,6 +170,9 @@ Selain tes mock/unit, harness broker TCP Aedes (`iot/mqtt-e2e/qos1-broker-harnes
 
 ---
 
-## 5. Batasan Perangkat Keras Fisik
+## 5. Penyelarasan Klaim Implementasi & Batasan Pengujian
 
-Pengujian MQTT broker TCP di atas menggunakan simulasi klien Node (`mqtt`) untuk sisi perangkat dan broker TCP (`aedes`). Pada mesin Windows ini `pio` (PlatformIO CLI), `mosquitto`, maupun board ESP32 fisik tidak terpasang sehingga kompilasi biner ESP32 (`pio run`) dan uji aktuator/sensor IR di perangkat keras fisik tetap perlu dijalankan pada perangkat keras target.
+1. **Governance Smart Contract (Timelock tanpa Multisig M-of-N)**: Kontrak menerapkan **role-based governance (`AccessControl`) dengan `GachaTimelockController`** (`minDelay = 300s`). Pada deployment Base Sepolia saat ini, parameter `governanceProposer` dan `governanceExecutor` menggunakan alamat EOA deployer (bukan kontrak multisig M-of-N).
+2. **Deduplikasi `dispense_id` ESP32**: [DispenseStateMachine.h](../iot/esp32_gacha/lib/DispenseStateMachine/DispenseStateMachine.h) menyimpan `last_dispense_id` serta ring-buffer riwayat persisten di NVS dengan kapasitas **32 `dispense_id` terminal terakhir** (`kHistoryCapacity = 32`).
+3. **Rekonsiliasi Operator**: Alur operator tersedia melalui [OperatorDispenseController.php](../backend/app/Http/Controllers/Api/V1/OperatorDispenseController.php) (`GET /api/v1/operator/dispense-jobs`, `POST /api/v1/operator/dispense-jobs/{dispense_id}/reconcile` dengan middleware `EnsureOperator`) dan perintah Artisan `dispense:reconcile`.
+4. **Perangkat Fisik & Antarmuka Pengguna**: Mesin Windows ini tidak memiliki `pio` (PlatformIO CLI), `mosquitto`, maupun board ESP32 fisik terhubung sehingga build biner ESP32 (`pio run`) dan uji aktuator/IR fisik belum dijalankan. Aplikasi frontend pengguna/admin belum termasuk dalam repository ini; mockup UI di naskah penelitian merupakan rancangan antarmuka, bukan aplikasi teruji.

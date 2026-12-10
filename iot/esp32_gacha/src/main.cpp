@@ -43,6 +43,36 @@ public:
         prefs_.putString("dispense_id", dispenseId.c_str());
     }
 
+    std::vector<std::string> loadProcessedHistory() override {
+        String raw = prefs_.getString("history", "");
+        std::vector<std::string> result;
+        int start = 0;
+        while (start < static_cast<int>(raw.length())) {
+            int sep = raw.indexOf('\n', start);
+            String token = (sep == -1) ? raw.substring(start) : raw.substring(start, sep);
+            token.trim();
+            if (token.length() > 0) {
+                result.emplace_back(token.c_str());
+            }
+            if (sep == -1) {
+                break;
+            }
+            start = sep + 1;
+        }
+        return result;
+    }
+
+    void saveProcessedHistory(const std::vector<std::string>& history) override {
+        String joined;
+        for (std::size_t i = 0; i < history.size(); ++i) {
+            if (i > 0) {
+                joined += '\n';
+            }
+            joined += history[i].c_str();
+        }
+        prefs_.putString("history", joined);
+    }
+
 private:
     Preferences prefs_;
 };
@@ -137,12 +167,20 @@ void onMqttMessage(String& topic, String& payload) {
         CommandDecision decision = stateMachine.onDispenseCommand(dispenseId);
         if (decision == CommandDecision::IGNORE_DUPLICATE_OR_LOCKED) {
             // Re-publish persisted state so backend stays synchronized on QoS 1 duplicates or UNKNOWN lock.
-            if (!stateMachine.lastDispenseId().empty()) {
+            if (stateMachine.state() == DispenseState::UNKNOWN && !stateMachine.lastDispenseId().empty()) {
                 publishDispenseTelemetry(
                     stateMachine.lastDispenseId().c_str(),
-                    stateToString(stateMachine.state()),
-                    stateMachine.state() == DispenseState::UNKNOWN ? "LOCKED_UNKNOWN" : "DUPLICATE_IGNORED"
+                    "UNKNOWN",
+                    "LOCKED_UNKNOWN"
                 );
+            } else if (dispenseId == stateMachine.lastDispenseId() && !dispenseId.empty()) {
+                publishDispenseTelemetry(
+                    dispenseId.c_str(),
+                    stateToString(stateMachine.state()),
+                    "DUPLICATE_IGNORED"
+                );
+            } else if (stateMachine.hasProcessedId(dispenseId)) {
+                publishHeartbeat("duplicate_history_ignored");
             }
             return;
         }

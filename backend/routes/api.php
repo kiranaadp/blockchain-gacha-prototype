@@ -4,10 +4,12 @@ use App\Http\Controllers\Api\V1\AuthController;
 use App\Http\Controllers\Api\V1\ConfigController;
 use App\Http\Controllers\Api\V1\DeviceController;
 use App\Http\Controllers\Api\V1\MidtransWebhookController;
+use App\Http\Controllers\Api\V1\OperatorDispenseController;
 use App\Http\Controllers\Api\V1\PullController;
 use App\Http\Controllers\Api\V1\TopupController;
 use App\Http\Controllers\Api\V1\WalletController;
 use App\Http\Middleware\AuthenticateDevice;
+use App\Http\Middleware\EnsureOperator;
 use App\Models\GachaConfig;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Route;
@@ -50,5 +52,12 @@ Route::prefix('v1')->group(function (): void {
         ->group(function (): void {
             Route::post('/machines/{code}/sessions', [DeviceController::class, 'createSession']);
             Route::post('/dispense/{dispense_id}/status', [DeviceController::class, 'reportDispenseStatus']);
+        });
+
+    Route::prefix('operator')
+        ->middleware(['auth:sanctum', EnsureOperator::class])
+        ->group(function (): void {
+            Route::get('/dispense-jobs', [OperatorDispenseController::class, 'index']);
+            Route::post('/dispense-jobs/{dispense_id}/reconcile', [OperatorDispenseController::class, 'reconcile']);
         });
 });

@@ -275,5 +275,71 @@ class MidtransIntegrationTest extends TestCase
             ])
             ->assertStatus(503)
             ->assertJsonPath('error.code', 'DEPENDENCY_UNAVAILABLE');
+
+        // Verify failed CREATING slot was cleaned up so retrying once configured succeeds cleanly
+        $this->assertDatabaseMissing('payment_orders', [
+            'idempotency_key' => 'topup-unconfigured',
+        ]);
+
+        Config::set('services.midtrans.server_key', self::TEST_SERVER_KEY);
+        Http::fake([
+            'https://api.sandbox.midtrans.com/v2/charge' => Http::response([
+                'status_code' => '201',
+                'transaction_id' => 'mid-tx-retry-001',
+                'transaction_status' => 'pending',
+                'actions' => [
+                    [
+                        'name' => 'generate-qr-code',
+                        'method' => 'GET',
+                        'url' => 'https://api.sandbox.midtrans.com/v2/qris/qr-retry-001',
+                    ],
+                ],
+            ], 201),
+        ]);
+
+        $this->withToken($token)
+            ->withHeader('Idempotency-Key', 'topup-unconfigured')
+            ->postJson('/api/v1/topups', [
+                'amount' => 10000,
+                'payment_method' => 'qris',
+            ])
+            ->assertStatus(201);
+    }
+
+    public function test_concurrent_inflight_idempotency_slot_rejects_second_charge(): void
+    {
+        $token = $this->registerUser('inflight@example.com');
+        $user = \App\Models\User::query()->where('email', 'inflight@example.com')->firstOrFail();
+        $wallet = \App\Models\Wallet::query()->firstOrCreate(
+            ['user_id' => $user->id, 'currency' => 'IDR'],
+            ['available_balance' => 0, 'reserved_balance' => 0, 'version' => 0],
+        );
+
+        // Simulate an active in-flight slot already claimed by concurrent request #1
+        PaymentOrder::query()->create([
+            'order_id' => 'GCH-INFLIGHT-001',
+            'idempotency_key' => 'topup-race-001',
+            'user_id' => $user->id,
+            'wallet_id' => $wallet->id,
+            'provider' => 'MIDTRANS',
+            'payment_method' => 'qris',
+            'bank_code' => null,
+            'amount' => 25000,
+            'currency' => 'IDR',
+            'local_status' => 'CREATING',
+        ]);
+
+        Http::fake();
+
+        $this->withToken($token)
+            ->withHeader('Idempotency-Key', 'topup-race-001')
+            ->postJson('/api/v1/topups', [
+                'amount' => 25000,
+                'payment_method' => 'qris',
+            ])
+            ->assertStatus(409)
+            ->assertJsonPath('error.code', 'IDEMPOTENCY_IN_FLIGHT');
+
+        Http::assertNothingSent();
     }
 }

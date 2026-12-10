@@ -9,6 +9,7 @@ use App\Models\User;
 use App\Models\Wallet;
 use App\Services\MidtransService;
 use Carbon\Carbon;
+use Illuminate\Database\QueryException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Crypt;
@@ -67,29 +68,66 @@ class TopupController extends Controller
             ->first();
 
         if ($existing !== null) {
-            if (
-                $existing->amount !== $amount
-                || $existing->payment_method !== $method
-                || $existing->bank_code !== $bankCode
-            ) {
-                return response()->json([
-                    'error' => [
-                        'code' => 'IDEMPOTENCY_CONFLICT',
-                        'message' => 'Idempotency-Key was already used with a different top-up payload.',
-                    ],
-                ], 409);
-            }
-
-            return response()->json([
-                'data' => $this->serializeOrder($existing),
-            ], 200);
+            return $this->respondForExistingOrder($existing, $amount, $method, $bankCode);
         }
 
         $orderId = sprintf('GCH-%s-%s', now()->format('Ymd'), strtoupper(Str::random(8)));
 
+        // Reserve the (user_id, idempotency_key) slot in DB BEFORE invoking Midtrans /v2/charge
+        // so concurrent requests with the same Idempotency-Key cannot issue duplicate charges.
+        try {
+            /** @var PaymentOrder $order */
+            $order = DB::transaction(function () use (
+                $user,
+                $orderId,
+                $idempotencyKey,
+                $method,
+                $bankCode,
+                $amount,
+            ): PaymentOrder {
+                $wallet = Wallet::query()->firstOrCreate(
+                    ['user_id' => $user->id, 'currency' => 'IDR'],
+                    ['available_balance' => 0, 'reserved_balance' => 0, 'version' => 0],
+                );
+
+                return PaymentOrder::query()->create([
+                    'order_id' => $orderId,
+                    'idempotency_key' => $idempotencyKey,
+                    'user_id' => $user->id,
+                    'wallet_id' => $wallet->id,
+                    'provider' => 'MIDTRANS',
+                    'payment_method' => $method,
+                    'bank_code' => $bankCode,
+                    'amount' => $amount,
+                    'currency' => 'IDR',
+                    'local_status' => 'CREATING',
+                ]);
+            });
+        } catch (QueryException $e) {
+            if (! $this->isUniqueConstraintViolation($e)) {
+                throw $e;
+            }
+
+            $concurrent = PaymentOrder::query()
+                ->where('user_id', $user->id)
+                ->where('idempotency_key', $idempotencyKey)
+                ->first();
+
+            if ($concurrent !== null) {
+                return $this->respondForExistingOrder($concurrent, $amount, $method, $bankCode);
+            }
+
+            throw $e;
+        }
+
         try {
             $chargeResponse = $this->midtrans->chargeTopup($orderId, $amount, $method, $bankCode);
         } catch (PaymentProviderUnavailableException $e) {
+            PaymentOrder::query()
+                ->whereKey($order->id)
+                ->where('local_status', 'CREATING')
+                ->delete();
+
             return response()->json([
                 'error' => [
                     'code' => 'DEPENDENCY_UNAVAILABLE',
@@ -103,46 +141,64 @@ class TopupController extends Controller
             ? Carbon::parse((string) $paymentDetails['expires_at'])
             : now()->addMinutes(15);
 
-        /** @var PaymentOrder $order */
-        $order = DB::transaction(function () use (
-            $user,
-            $orderId,
-            $idempotencyKey,
-            $method,
-            $bankCode,
-            $amount,
-            $chargeResponse,
-            $paymentDetails,
-            $expiresAt,
-        ): PaymentOrder {
-            $wallet = Wallet::query()->firstOrCreate(
-                ['user_id' => $user->id, 'currency' => 'IDR'],
-                ['available_balance' => 0, 'reserved_balance' => 0, 'version' => 0],
-            );
-
-            return PaymentOrder::query()->create([
-                'order_id' => $orderId,
-                'idempotency_key' => $idempotencyKey,
-                'user_id' => $user->id,
-                'wallet_id' => $wallet->id,
-                'provider' => 'MIDTRANS',
-                'payment_method' => $method,
-                'bank_code' => $bankCode,
-                'amount' => $amount,
-                'currency' => 'IDR',
-                'local_status' => 'PENDING',
-                'provider_status' => (string) ($chargeResponse['transaction_status'] ?? 'pending'),
-                'provider_transaction_id' => $chargeResponse['transaction_id'] ?? null,
-                'payment_details_encrypted' => Crypt::encryptString(
-                    json_encode($paymentDetails, JSON_THROW_ON_ERROR)
-                ),
-                'expires_at' => $expiresAt,
-            ]);
-        });
+        $order->update([
+            'local_status' => 'PENDING',
+            'provider_status' => (string) ($chargeResponse['transaction_status'] ?? 'pending'),
+            'provider_transaction_id' => $chargeResponse['transaction_id'] ?? null,
+            'payment_details_encrypted' => Crypt::encryptString(
+                json_encode($paymentDetails, JSON_THROW_ON_ERROR)
+            ),
+            'expires_at' => $expiresAt,
+        ]);
 
         return response()->json([
-            'data' => $this->serializeOrder($order),
+            'data' => $this->serializeOrder($order->fresh()),
         ], 201);
+    }
+
+    private function respondForExistingOrder(
+        PaymentOrder $existing,
+        int $amount,
+        string $method,
+        ?string $bankCode,
+    ): JsonResponse {
+        if (
+            $existing->amount !== $amount
+            || $existing->payment_method !== $method
+            || $existing->bank_code !== $bankCode
+        ) {
+            return response()->json([
+                'error' => [
+                    'code' => 'IDEMPOTENCY_CONFLICT',
+                    'message' => 'Idempotency-Key was already used with a different top-up payload.',
+                ],
+            ], 409);
+        }
+
+        if ($existing->local_status === 'CREATING') {
+            return response()->json([
+                'error' => [
+                    'code' => 'IDEMPOTENCY_IN_FLIGHT',
+                    'message' => 'Top-up request with this Idempotency-Key is currently being processed.',
+                ],
+            ], 409);
+        }
+
+        return response()->json([
+            'data' => $this->serializeOrder($existing),
+        ], 200);
+    }
+
+    private function isUniqueConstraintViolation(QueryException $e): bool
+    {
+        $sqlState = (string) ($e->errorInfo[0] ?? $e->getCode());
+        if (in_array($sqlState, ['23000', '23505'], true)) {
+            return true;
+        }
+
+        $msg = strtolower($e->getMessage());
+
+        return str_contains($msg, 'unique') || str_contains($msg, 'duplicate');
     }
 
     public function show(Request $request, string $orderId): JsonResponse

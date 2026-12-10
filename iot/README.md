@@ -15,7 +15,7 @@ Firmware ESP32 menggunakan library `256dpi/MQTT` (`<MQTT.h>`) dengan `MQTT_QOS =
 
 1. **NVS Persistence**: Sebelum menggerakkan aktuator, ESP32 menyimpan `state = ACTUATING` dan `dispense_id` ke NVS (`Preferences`).
 2. **Pemulihan Power/Network Loss**: Saat reboot, jika status di NVS adalah `ACTUATING`, firmware otomatis masuk status **`UNKNOWN`**, **tidak menggerakkan aktuator ulang**, mengirim telemetri `UNKNOWN`, dan menolak perintah baru hingga menerima `cmd/reconcile`.
-3. **Deduplikasi QoS 1**: Perintah `cmd/dispense` dengan `dispense_id` yang sama (`== last_dispense_id`) atau saat `state != IDLE` diabaikan agar maksimal 1 gerakan aktuator per `dispense_id`.
+3. **Deduplikasi QoS 1 Persisten (Bounded NVS History)**: Selain memeriksa `last_dispense_id` dan status `state != IDLE`, `DispenseStateMachine` menyimpan riwayat ring-buffer hingga **32 `dispense_id` terminal terakhir** di NVS (`history`), sehingga replay pesan `cmd/dispense` lama maupun duplikat QoS 1 setelah beberapa siklus transaksi tetap ditolak tanpa menggerakkan aktuator.
 
 ## Menjalankan Listener & Outbox Worker Laravel
 

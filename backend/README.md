@@ -25,12 +25,14 @@ Layanan backend Laravel 13 (`PHP ^8.3`, Laravel Sanctum, `php-mqtt/client`) untu
 | `GET` | `/api/v1/me` | Sanctum | Profil pengguna |
 | `POST` | `/api/v1/me/signers` | Sanctum | Menautkan alamat EVM signer pengguna |
 | `GET` | `/api/v1/wallet` | Sanctum | Saldo wallet & riwayat mutasi ledger |
-| `POST` / `GET` | `/api/v1/topups`, `/api/v1/topups/{order_id}` | Sanctum | Buat & cek top-up QRIS/VA Midtrans |
+| `POST` / `GET` | `/api/v1/topups`, `/api/v1/topups/{order_id}` | Sanctum | Buat (slot idempotensi atomik `CREATING` sebelum charge Midtrans) & cek top-up QRIS/VA |
 | `POST` | `/api/v1/pulls/prepare` | Sanctum | Reserve saldo & siapkan EIP-712 `PullAuthorization` |
 | `POST` | `/api/v1/pulls/{pull_id}/confirm` | Sanctum | Verifikasi signature pemain & antrekan `SUBMIT_DRAW_ONCHAIN` |
 | `GET` | `/api/v1/pulls/{pull_id}` | Sanctum | Status pull, dispense, dan refund |
 | `POST` | `/api/v1/device/v1/machines/{code}/sessions` | HMAC Device | Pembuatan sesi QR dinamis oleh ESP32 |
 | `POST` | `/api/v1/device/v1/dispense/{dispense_id}/status` | HMAC Device | Pelaporan status dispense via HTTP fallback |
+| `GET` | `/api/v1/operator/dispense-jobs` | Sanctum + Operator | Daftar pekerjaan dispense (default `?status=UNKNOWN`) |
+| `POST` | `/api/v1/operator/dispense-jobs/{dispense_id}/reconcile` | Sanctum + Operator | Rekonsiliasi manual job `UNKNOWN` (`DISPENSED`/`FAILED`) + `cmd/reconcile` |
 
 ## Setup Lokal & Konfigurasi
 
@@ -51,6 +53,7 @@ Layanan backend Laravel 13 (`PHP ^8.3`, Laravel Sanctum, `php-mqtt/client`) untu
 - **Sinkronisasi Hasil VRF**: `php artisan chain:sync-draws --limit=25`
 - **Dispatcher MQTT QoS 1**: `php artisan outbox:dispatch-mqtt --limit=25`
 - **Listener Telemetri MQTT QoS 1**: `php artisan mqtt:listen`
+- **Rekonsiliasi Operator CLI**: `php artisan dispense:reconcile {dispense_id} {DISPENSED|FAILED} --reason=...`
 - **Suite Pengujian PHPUnit**:
   ```bash
   php vendor/bin/phpunit --testdox

@@ -411,4 +411,96 @@ class Esp32MqttIntegrationTest extends TestCase
             }
         }
     }
+
+    public function test_operator_api_and_cli_reconcile_unknown_job_end_to_end(): void
+    {
+        $ctx = $this->seedReservedPullAndDispenseJob('operator-reconcile');
+        $ctx2 = $this->seedReservedPullAndDispenseJob('operator-cli-reconcile');
+
+        /** @var DispenseService $dispenseService */
+        $dispenseService = app(DispenseService::class);
+        $dispenseService->handleTelemetry('GACHA-001', $ctx['job']->dispense_id, [
+            'status' => 'UNKNOWN',
+            'sensor_result' => 'BOOT_POWER_LOSS',
+        ]);
+        $dispenseService->handleTelemetry('GACHA-001', $ctx2['job']->dispense_id, [
+            'status' => 'UNKNOWN',
+            'sensor_result' => 'BOOT_POWER_LOSS',
+        ]);
+
+        // Regular player must be denied operator reconciliation endpoints (403)
+        $player = User::query()->where('email', 'player-iot@example.com')->firstOrFail();
+        $playerToken = $player->createToken('player-tok')->plainTextToken;
+
+        $this->withToken($playerToken)
+            ->getJson('/api/v1/operator/dispense-jobs?status=UNKNOWN')
+            ->assertStatus(403)
+            ->assertJsonPath('error.code', 'NOT_AUTHORIZED');
+
+        $this->withToken($playerToken)
+            ->postJson("/api/v1/operator/dispense-jobs/{$ctx['job']->dispense_id}/reconcile", [
+                'resolution' => 'FAILED',
+                'reason_code' => 'JAMMED_SPRING',
+            ])
+            ->assertStatus(403);
+
+        // Create dedicated operator user
+        $operator = User::query()->create([
+            'public_id' => '33333333-3333-4333-8333-333333333333',
+            'name' => 'Gacha Operator',
+            'email' => 'operator@example.com',
+            'password' => 'secret1234',
+            'status' => 'ACTIVE',
+        ]);
+        $operator->forceFill(['role' => 'OPERATOR'])->save();
+        $operatorToken = $operator->createToken('operator-tok')->plainTextToken;
+
+        // Clear Sanctum guard cache before switching from player token to operator token
+        $this->app['auth']->forgetGuards();
+
+        // Operator lists UNKNOWN jobs
+        $listRes = $this->withToken($operatorToken)
+            ->getJson('/api/v1/operator/dispense-jobs?status=UNKNOWN');
+        $listRes->assertOk();
+        $ids = array_column($listRes->json('data'), 'dispense_id');
+        $this->assertContains($ctx['job']->dispense_id, $ids);
+
+        // Operator reconciles job #1 via HTTP API -> refunds balance, publishes cmd/reconcile QoS 1
+        $this->withToken($operatorToken)
+            ->postJson("/api/v1/operator/dispense-jobs/{$ctx['job']->dispense_id}/reconcile", [
+                'resolution' => 'FAILED',
+                'reason_code' => 'JAMMED_SPRING',
+            ])
+            ->assertOk()
+            ->assertJsonPath('data.status', 'FAILED')
+            ->assertJsonPath('data.pull_status', 'REFUND_PENDING')
+            ->assertJsonPath('data.sensor_result', 'RECONCILED_FAILED');
+
+        $this->assertDatabaseHas('refunds', [
+            'pull_id' => $ctx['pull']->pull_id,
+            'reason_code' => 'JAMMED_SPRING',
+            'status' => 'PENDING_AUDIT',
+        ]);
+        $this->assertSame('gacha/GACHA-001/cmd/reconcile', $this->publishedMqtt[0]['topic']);
+        $this->assertSame('FAILED', $this->publishedMqtt[0]['payload']['resolution']);
+
+        // Re-reconciling non-UNKNOWN job must return 409 INVALID_STATE
+        $this->withToken($operatorToken)
+            ->postJson("/api/v1/operator/dispense-jobs/{$ctx['job']->dispense_id}/reconcile", [
+                'resolution' => 'DISPENSED',
+            ])
+            ->assertStatus(409)
+            ->assertJsonPath('error.code', 'INVALID_STATE');
+
+        // Operator reconciles job #2 via Artisan CLI as DISPENSED
+        $this->artisan("dispense:reconcile {$ctx2['job']->dispense_id} DISPENSED")
+            ->assertExitCode(0);
+
+        $ctx2['job']->refresh();
+        $ctx2['pull']->refresh();
+        $this->assertSame('DISPENSED', $ctx2['job']->status);
+        $this->assertSame('COMPLETED', $ctx2['pull']->status);
+        $this->assertSame('gacha/GACHA-001/cmd/reconcile', $this->publishedMqtt[1]['topic']);
+        $this->assertSame('DISPENSED', $this->publishedMqtt[1]['payload']['resolution']);
+    }
 }
