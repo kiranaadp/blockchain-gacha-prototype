@@ -277,8 +277,22 @@ class PullController extends Controller
             ], 422);
         }
 
+        $backendSignature = (string) ($signResult['backend_signature'] ?? '');
+        $typedDataHash = (string) ($signResult['typed_data_hash'] ?? '');
+        if (
+            preg_match('/^0x[0-9a-fA-F]{130}$/', $backendSignature) !== 1
+            || preg_match('/^0x[0-9a-fA-F]{64}$/', $typedDataHash) !== 1
+        ) {
+            return response()->json([
+                'error' => [
+                    'code' => 'DEPENDENCY_UNAVAILABLE',
+                    'message' => 'Backend signer failed to produce a valid EIP-712 attestation.',
+                ],
+            ], 503);
+        }
+
         try {
-            $updated = DB::transaction(function () use ($pull, $validated, $signResult): array {
+            $updated = DB::transaction(function () use ($pull, $validated, $backendSignature, $typedDataHash): array {
                 /** @var Pull $lockedPull */
                 $lockedPull = Pull::query()
                     ->whereKey($pull->getKey())
@@ -302,8 +316,8 @@ class PullController extends Controller
 
                 $lockedPull->forceFill([
                     'player_signature' => $validated['player_signature'],
-                    'backend_signature' => $signResult['backend_signature'] ?? null,
-                    'typed_data_hash' => $signResult['typed_data_hash'] ?? null,
+                    'backend_signature' => $backendSignature,
+                    'typed_data_hash' => $typedDataHash,
                     'status' => 'RESERVED',
                     'reserved_at' => now(),
                 ])->save();

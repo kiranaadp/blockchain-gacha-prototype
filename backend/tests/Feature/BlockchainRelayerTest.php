@@ -81,6 +81,103 @@ class BlockchainRelayerTest extends TestCase
         $tampered['priceIdr'] = 1;
         $tamperedCheck = $relayer->signAuthorization($tampered, $playerSig, false);
         $this->assertFalse($tamperedCheck['player_signature_valid']);
+
+        // Malformed ECDSA signature cleanly returns player_signature_valid=false (never crashes)
+        $malformedCheck = $relayer->signAuthorization($auth, '0x'.str_repeat('00', 64).'1b', false);
+        $this->assertFalse($malformedCheck['player_signature_valid']);
+    }
+
+    public function test_pull_confirm_cryptographically_verifies_player_signature_and_generates_backend_signature(): void
+    {
+        $playerKey = '0x59c6995e998f97a5a0044966f0945389dc9e86dae88c7a8412f4603b6b78690d';
+        $playerAddr = '0x70997970C51812dc3A010C7d01b50e0d17dc79C8';
+        $attackerKey = '0x8b3a350cf5c34c9194ca85829a2df0ec3153be0318b5e2d3348e872092edffba';
+        $backendKey = '0x5de4111afa1a4b94908f83103eb1f1706367c2e68ca870fc3fb9a804cdab365a';
+
+        $reg = $this->postJson('/api/v1/auth/register', [
+            'name' => 'Crypto Verifier',
+            'email' => 'crypto@example.com',
+            'password' => 'secret1234',
+        ])->assertStatus(201);
+        $token = (string) $reg->json('data.token');
+        $user = User::query()->where('email', 'crypto@example.com')->firstOrFail();
+        Wallet::query()->where('user_id', $user->id)->update(['available_balance' => 30000]);
+
+        $this->withToken($token)->postJson('/api/v1/me/signers', [
+            'chain_id' => 84532,
+            'signer_address' => $playerAddr,
+        ])->assertStatus(201);
+
+        $sessionRes = $this->withHeader('X-Device-Auth', 'dev-device-secret-gacha-001')
+            ->postJson('/api/v1/device/v1/machines/GACHA-001/sessions')
+            ->assertStatus(201);
+        $nonce = (string) $sessionRes->json('nonce');
+
+        $prep = $this->withToken($token)
+            ->withHeader('Idempotency-Key', 'crypto-prep-1')
+            ->postJson('/api/v1/pulls/prepare', [
+                'machine_id' => 'GACHA-001',
+                'machine_nonce' => $nonce,
+                'config_version' => 1,
+            ])->assertStatus(201);
+
+        $pullId = (string) $prep->json('data.pull_id');
+        $message = $prep->json('data.typed_data.message');
+
+        /** @var ViemBlockchainRelayer $relayer */
+        $relayer = app(ViemBlockchainRelayer::class);
+        Config::set('services.blockchain.backend_signer_key', $backendKey);
+
+        // 1. Malformed all-zero ECDSA signature -> 422 SIGNATURE_INVALID
+        $this->withToken($token)
+            ->postJson("/api/v1/pulls/{$pullId}/confirm", [
+                'player_signature' => '0x'.str_repeat('00', 64).'1b',
+            ])
+            ->assertStatus(422)
+            ->assertJsonPath('error.code', 'SIGNATURE_INVALID');
+
+        // 2. Wrong signer EIP-712 signature -> 422 SIGNATURE_INVALID
+        Config::set('services.blockchain.backend_signer_key', $attackerKey);
+        $attackerSig = (string) $relayer->signAuthorization($message, null, true)['backend_signature'];
+        Config::set('services.blockchain.backend_signer_key', $backendKey);
+
+        $this->withToken($token)
+            ->postJson("/api/v1/pulls/{$pullId}/confirm", [
+                'player_signature' => $attackerSig,
+            ])
+            ->assertStatus(422)
+            ->assertJsonPath('error.code', 'SIGNATURE_INVALID');
+
+        // Balance must remain untouched after invalid signatures
+        $this->assertDatabaseHas('wallets', [
+            'user_id' => $user->id,
+            'available_balance' => 30000,
+            'reserved_balance' => 0,
+        ]);
+
+        // 3. Genuine player EIP-712 signature -> 202 RESERVED with real backend_signature & typed_data_hash
+        Config::set('services.blockchain.backend_signer_key', $playerKey);
+        $playerSig = (string) $relayer->signAuthorization($message, null, true)['backend_signature'];
+        Config::set('services.blockchain.backend_signer_key', $backendKey);
+
+        $confirm = $this->withToken($token)
+            ->postJson("/api/v1/pulls/{$pullId}/confirm", [
+                'player_signature' => $playerSig,
+            ]);
+
+        $confirm->assertStatus(202)
+            ->assertJsonPath('data.status', 'RESERVED');
+
+        $savedPull = Pull::query()->where('pull_id', $pullId)->firstOrFail();
+        $this->assertMatchesRegularExpression('/^0x[0-9a-f]{130}$/', (string) $savedPull->backend_signature);
+        $this->assertMatchesRegularExpression('/^0x[0-9a-f]{64}$/', (string) $savedPull->typed_data_hash);
+
+        // Verify the saved backend_signature cryptographically recovers to $backendKey's address on the exact same EIP-712 message
+        $backendVerify = $relayer->signAuthorization($message, $savedPull->backend_signature, false);
+        $this->assertSame(
+            '0x3c44cdddb6a900fa2b585dd299e03d12fa4293bc',
+            strtolower((string) $backendVerify['recovered_player']),
+        );
     }
 
     public function test_outbox_process_chain_relays_request_draw_syncs_vrf_and_records_refund(): void

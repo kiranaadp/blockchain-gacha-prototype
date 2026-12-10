@@ -88,16 +88,22 @@ async function handleSignAuth(input) {
 
   let playerSignatureValid = null;
   let recoveredPlayer = null;
+  let recoveryError = null;
   if (input.playerSignature) {
-    recoveredPlayer = await recoverTypedDataAddress({
-      domain,
-      types: PULL_AUTHORIZATION_TYPES,
-      primaryType: "PullAuthorization",
-      message,
-      signature: input.playerSignature,
-    });
-    playerSignatureValid =
-      recoveredPlayer.toLowerCase() === String(message.player).toLowerCase();
+    try {
+      recoveredPlayer = await recoverTypedDataAddress({
+        domain,
+        types: PULL_AUTHORIZATION_TYPES,
+        primaryType: "PullAuthorization",
+        message,
+        signature: input.playerSignature,
+      });
+      playerSignatureValid =
+        recoveredPlayer.toLowerCase() === String(message.player).toLowerCase();
+    } catch (err) {
+      playerSignatureValid = false;
+      recoveryError = err instanceof Error ? err.message : String(err);
+    }
   }
 
   let backendSignature = null;
@@ -118,6 +124,7 @@ async function handleSignAuth(input) {
     typed_data_hash: typedDataHash,
     player_signature_valid: playerSignatureValid,
     recovered_player: recoveredPlayer,
+    recovery_error: recoveryError,
     backend_signer: backendSigner,
     backend_signature: backendSignature,
   };
@@ -149,7 +156,46 @@ async function handleSubmitDraw(input) {
     throw new Error("Missing relayerPrivateKey for submit-draw.");
   }
 
+  const domain = buildDomain(input.chainId, input.contractAddress);
   const message = buildMessage(input.auth);
+
+  // Pre-flight cryptographic check of both EIP-712 signatures before spending relayer gas.
+  const recoveredPlayer = await recoverTypedDataAddress({
+    domain,
+    types: PULL_AUTHORIZATION_TYPES,
+    primaryType: "PullAuthorization",
+    message,
+    signature: input.playerSignature,
+  });
+  if (recoveredPlayer.toLowerCase() !== String(message.player).toLowerCase()) {
+    throw new Error(
+      `Invalid player EIP-712 signature: recovered ${recoveredPlayer}, expected ${message.player}`,
+    );
+  }
+
+  const recoveredBackend = await recoverTypedDataAddress({
+    domain,
+    types: PULL_AUTHORIZATION_TYPES,
+    primaryType: "PullAuthorization",
+    message,
+    signature: input.backendSignature,
+  });
+  const backendSignerRole = await publicClient.readContract({
+    address: input.contractAddress,
+    abi,
+    functionName: "BACKEND_SIGNER_ROLE",
+  });
+  const hasBackendRole = await publicClient.readContract({
+    address: input.contractAddress,
+    abi,
+    functionName: "hasRole",
+    args: [backendSignerRole, recoveredBackend],
+  });
+  if (!hasBackendRole) {
+    throw new Error(
+      `Backend signature signer ${recoveredBackend} does not hold BACKEND_SIGNER_ROLE on-chain.`,
+    );
+  }
 
   // Check on-chain state first to prevent duplicate draw submissions after crash recovery.
   const existingDraw = await publicClient.readContract({
