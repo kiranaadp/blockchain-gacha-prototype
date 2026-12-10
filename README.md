@@ -6,10 +6,13 @@ Prototype sistem **Hybrid Online-to-Offline (O2O) Blockchain Gacha** untuk penel
 
 ```text
 blockchain-gacha-prototype/
-├── contracts/   # Hardhat 3 + Solidity smart contracts (GachaAuditDraw, VRF v2.5, tests)
-├── backend/     # (Direncanakan) Laravel REST API, MySQL ledger, Midtrans & relayer worker
-└── iot/         # (Direncanakan) Firmware ESP32 + MQTT + aktuator + sensor IR
+├── contracts/   # Hardhat 3 + Solidity smart contracts (GachaAuditDraw, Timelock, VRF v2.5, tests)
+├── backend/     # Laravel 13 REST API, MySQL ledger, Midtrans Sandbox, EIP-712 & relayer worker
+├── iot/         # Firmware ESP32 (256dpi/MQTT QoS 1) + NVS FSM + aktuator + sensor IR
+└── docs/        # Bukti eksekusi pengujian & transaksi testnet Base Sepolia
 ```
+
+> **Bukti Pengujian & Testnet**: Lihat [docs/VERIFICATION_EVIDENCE.md](./docs/VERIFICATION_EVIDENCE.md) untuk output aktual `hardhat test` (20 passing), `phpunit` (16 tests, 316 assertions), simulasi 100 draw + duplikasi refund, serta tx hash live Chainlink VRF v2.5 di Base Sepolia.
 
 ## Pembagian Tanggung Jawab
 

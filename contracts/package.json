@@ -12,8 +12,8 @@
     "typecheck": "tsc --noEmit",
     "verify:config": "hardhat run scripts/verify-config-versioning.ts",
     "deploy:base-sepolia": "hardhat ignition deploy ignition/modules/GachaAuditDraw.ts --network baseSepolia",
-    "vrf:setup": "hardhat run scripts/testnet-vrf-setup.ts",
-    "vrf:draw": "hardhat run scripts/testnet-vrf-draw.ts"
+    "vrf:setup": "hardhat run scripts/testnet-vrf-setup.ts --network baseSepolia",
+    "vrf:draw": "hardhat run scripts/testnet-vrf-draw.ts --network baseSepolia"
   },
   "devDependencies": {
     "@nomicfoundation/hardhat-ignition": "^3.1.11",
