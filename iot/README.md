@@ -25,6 +25,18 @@ php artisan mqtt:listen
 php artisan outbox:dispatch-mqtt
 ```
 
+## Pengujian Real TCP MQTT Broker (QoS 1)
+
+Untuk memverifikasi pertukaran paket MQTT QoS 1 nyata (`PUBLISH` / `PUBACK` + persistent session `clean = false`) antara `PhpMqttPublisher` Laravel dan simulasi perangkat ESP32 tanpa bergantung pada mock PHPUnit:
+
+```bash
+cd iot/mqtt-e2e
+npm install
+node qos1-broker-harness.mjs --self-test
+```
+
+Integrasi penuh bersama database & state machine Laravel juga dijalankan otomatis melalui `Esp32MqttIntegrationTest::test_real_tcp_mqtt_broker_qos1_roundtrip_settles_pull_without_mock` (`php vendor/bin/phpunit --testdox` di `backend/`).
+
 ## Build Firmware ESP32 (PlatformIO)
 
 1. Salin `iot/esp32_gacha/include/config.example.h` menjadi `iot/esp32_gacha/include/config.h` dan isi kredensial Wi-Fi + MQTT.

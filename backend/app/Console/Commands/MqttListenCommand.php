@@ -34,7 +34,7 @@ class MqttListenCommand extends Command
                 ->setPassword($password !== '' ? $password : null);
         }
 
-        $client = new MqttClient($host, $port, $clientId);
+        $client = new MqttClient($host, $port, $clientId, MqttClient::MQTT_3_1_1);
         $this->info("Connecting to MQTT broker {$host}:{$port} (prefix={$prefix})...");
         $client->connect($settings, true);
 

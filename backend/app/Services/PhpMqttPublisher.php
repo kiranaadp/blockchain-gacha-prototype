@@ -29,7 +29,7 @@ class PhpMqttPublisher implements MqttPublisher
                 ->setPassword($password !== '' ? $password : null);
         }
 
-        $client = new MqttClient($host, $port, $clientId);
+        $client = new MqttClient($host, $port, $clientId, MqttClient::MQTT_3_1_1);
         $client->connect($settings, true);
 
         try {

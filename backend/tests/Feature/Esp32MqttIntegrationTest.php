@@ -15,9 +15,12 @@ use App\Models\User;
 use App\Models\Wallet;
 use App\Models\WalletLedger;
 use App\Services\DispenseService;
+use App\Services\PhpMqttPublisher;
 use App\Services\WalletLedgerService;
 use Database\Seeders\PrototypeSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use PhpMqtt\Client\ConnectionSettings;
+use PhpMqtt\Client\MqttClient;
 use Tests\TestCase;
 
 class Esp32MqttIntegrationTest extends TestCase
@@ -280,5 +283,132 @@ class Esp32MqttIntegrationTest extends TestCase
             'deduplication_key' => "dispatch:{$ctx2['job']->dispense_id}",
             'status' => 'PROCESSED',
         ]);
+    }
+
+    public function test_real_tcp_mqtt_broker_qos1_roundtrip_settles_pull_without_mock(): void
+    {
+        $harnessPath = base_path('../iot/mqtt-e2e/qos1-broker-harness.mjs');
+        $this->assertFileExists($harnessPath);
+
+        $proc = proc_open(
+            ['node', $harnessPath, '--serve'],
+            [
+                0 => ['pipe', 'r'],
+                1 => ['pipe', 'w'],
+                2 => ['pipe', 'w'],
+            ],
+            $pipes,
+            dirname($harnessPath),
+        );
+        $this->assertIsResource($proc);
+
+        try {
+            stream_set_timeout($pipes[1], 10);
+            $readyLine = fgets($pipes[1]);
+            if (! is_string($readyLine)) {
+                stream_set_blocking($pipes[2], false);
+                $this->fail('Harness failed to emit READY: '.(string) stream_get_contents($pipes[2]));
+            }
+            $ready = json_decode(trim($readyLine), true, flags: JSON_THROW_ON_ERROR);
+            $this->assertSame('READY', $ready['event'] ?? null);
+            $port = (int) $ready['port'];
+
+            // Use real PhpMqttPublisher (no mock) over TCP against the Aedes MQTT broker
+            $this->app->instance(MqttPublisher::class, new PhpMqttPublisher());
+            config([
+                'services.mqtt.host' => '127.0.0.1',
+                'services.mqtt.port' => $port,
+                'services.mqtt.tls' => false,
+                'services.mqtt.username' => '',
+                'services.mqtt.password' => '',
+                'services.mqtt.qos' => 1,
+            ]);
+
+            $ctx = $this->seedReservedPullAndDispenseJob('real-broker-qos1');
+            /** @var DispenseService $dispenseService */
+            $dispenseService = app(DispenseService::class);
+
+            $subscriber = new MqttClient('127.0.0.1', $port, 'gacha-backend-test-sub', MqttClient::MQTT_3_1_1);
+            $settings = (new ConnectionSettings())->setUseTls(false)->setKeepAliveInterval(30);
+            $subscriber->connect($settings, true);
+
+            $subscriber->subscribe(
+                'gacha/+/telemetry/dispense',
+                function (string $topic, string $message) use ($dispenseService): void {
+                    $parts = explode('/', $topic);
+                    $machineCode = $parts[1] ?? '';
+                    $payload = json_decode($message, true, flags: JSON_THROW_ON_ERROR);
+                    if ($machineCode !== '' && ! empty($payload['dispense_id'])) {
+                        $dispenseService->handleTelemetry($machineCode, (string) $payload['dispense_id'], $payload);
+                    }
+                },
+                1,
+            );
+
+            $dispenseService->dispatchCommand($ctx['job']);
+
+            $loopStartedAt = microtime(true);
+            $deadline = $loopStartedAt + 5.0;
+            while (microtime(true) < $deadline) {
+                $subscriber->loopOnce($loopStartedAt, true, 25000);
+                $ctx['job']->refresh();
+                if ($ctx['job']->status === 'DISPENSED') {
+                    // Allow final PUBACK flush to broker before disconnecting
+                    $subscriber->loopOnce($loopStartedAt, false);
+                    break;
+                }
+            }
+            $subscriber->disconnect();
+
+            fwrite($pipes[0], "STATS\n");
+            fflush($pipes[0]);
+            $statsLine = fgets($pipes[1]);
+            $this->assertIsString($statsLine);
+            $stats = json_decode(trim($statsLine), true, flags: JSON_THROW_ON_ERROR);
+
+            fwrite($pipes[0], "STOP\n");
+            fflush($pipes[0]);
+            fgets($pipes[1]);
+
+            $ctx['wallet']->refresh();
+            $ctx['pull']->refresh();
+
+            $this->assertSame('DISPENSED', $ctx['job']->status);
+            $this->assertSame('COMPLETED', $ctx['pull']->status);
+            $this->assertSame(40000, $ctx['wallet']->available_balance);
+            $this->assertSame(0, $ctx['wallet']->reserved_balance);
+            $this->assertSame(
+                1,
+                WalletLedger::query()->where('entry_type', WalletLedger::TYPE_PULL_SETTLE)->count(),
+            );
+
+            $published = $stats['published'] ?? [];
+            $cmdPackets = array_values(array_filter(
+                $published,
+                fn (array $p): bool => $p['topic'] === 'gacha/GACHA-001/cmd/dispense',
+            ));
+            $telemetryPackets = array_values(array_filter(
+                $published,
+                fn (array $p): bool => $p['topic'] === 'gacha/GACHA-001/telemetry/dispense',
+            ));
+
+            $this->assertCount(1, $cmdPackets);
+            $this->assertSame(1, $cmdPackets[0]['qos']);
+            $this->assertGreaterThanOrEqual(2, count($telemetryPackets));
+            foreach ($telemetryPackets as $pkt) {
+                $this->assertSame(1, $pkt['qos']);
+            }
+            $this->assertGreaterThanOrEqual(3, (int) ($stats['pubacks'] ?? 0));
+        } finally {
+            foreach ($pipes as $pipe) {
+                if (is_resource($pipe)) {
+                    fclose($pipe);
+                }
+            }
+            if (is_resource($proc)) {
+                proc_terminate($proc);
+                proc_close($proc);
+            }
+        }
     }
 }

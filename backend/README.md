@@ -1,58 +1,57 @@
-<p align="center"><a href="https://laravel.com" target="_blank"><img src="https://raw.githubusercontent.com/laravel/art/master/logo-lockup/5%20SVG/2%20CMYK/1%20Full%20Color/laravel-logolockup-cmyk-red.svg" width="400" alt="Laravel Logo"></a></p>
+# Backend Laravel — Hybrid Blockchain Gacha Prototype
 
-<p align="center">
-<a href="https://github.com/laravel/framework/actions"><img src="https://github.com/laravel/framework/workflows/tests/badge.svg" alt="Build Status"></a>
-<a href="https://packagist.org/packages/laravel/framework"><img src="https://img.shields.io/packagist/dt/laravel/framework" alt="Total Downloads"></a>
-<a href="https://packagist.org/packages/laravel/framework"><img src="https://img.shields.io/packagist/v/laravel/framework" alt="Latest Stable Version"></a>
-<a href="https://packagist.org/packages/laravel/framework"><img src="https://img.shields.io/packagist/l/laravel/framework" alt="License"></a>
-</p>
+Layanan backend Laravel 13 (`PHP ^8.3`, Laravel Sanctum, `php-mqtt/client`) untuk mengoordinasikan identitas pengguna, wallet ledger integer IDR, pembayaran Midtrans Sandbox, tanda tangan EIP-712, relayer smart contract `GachaAuditDraw` (Base Sepolia), serta kontrol pengeluaran mesin fisik ESP32 melalui MQTT QoS 1.
 
-## About Laravel
+## Tanggung Jawab Utama
 
-Laravel is a web application framework with expressive, elegant syntax. We believe development must be an enjoyable and creative experience to be truly fulfilling. Laravel takes the pain out of development by easing common tasks used in many web projects, such as:
+- **Wallet Ledger & Idempotensi (`WalletLedgerService`)**: Menyimpan saldo `available_balance` dan `reserved_balance` dalam satuan integer IDR (tanpa floating point) secara append-only, sehingga webhook/retry tidak mengkredit atau me-refund ganda.
+- **Pembayaran Fiat Midtrans Sandbox (`MidtransClient`, `MidtransWebhookController`)**: Mendukung QRIS Core API dan Bank Transfer VA terenkripsi dengan verifikasi SHA-512 signature webhook Midtrans (`order_id + status_code + gross_amount + serverKey`).
+- **Otorisasi Pull EIP-712 & Relayer (`PullController`, `ViemBlockchainRelayer`, `BlockchainOutboxService`)**:
+  - `POST /api/v1/pulls/prepare` membuat `pull_id`, mengunci sesi mesin single-use, me-reserve saldo, dan menyiapkan EIP-712 `PullAuthorization` typed data.
+  - `POST /api/v1/pulls/{pull_id}/confirm` memverifikasi signature EIP-712 pemain secara kriptografis melalui bridge [relayer-cli.mjs](../contracts/scripts/relayer-cli.mjs), menandatangani otorisasi backend (`BACKEND_SIGNER_KEY`), dan memasukkan job `SUBMIT_DRAW_ONCHAIN` ke outbox.
+  - Worker `outbox:process-chain` mengirim `requestDraw(...)` dan `recordRefund(...)` ke `GachaAuditDraw`, sedangkan `chain:sync-draws` memantau hasil Chainlink VRF v2.5 (`DrawFulfilled` / `DrawCancelled`).
+- **Koordinasi IoT & State Mesin (`DispenseService`, `PhpMqttPublisher`, `MqttListenCommand`)**: Mengirim perintah dispense (`cmd/dispense`) dan rekonsiliasi (`cmd/reconcile`) melalui MQTT QoS 1, serta menerima telemetri (`telemetry/dispense`, `telemetry/heartbeat`) dengan penguncian status `UNKNOWN` apabila terjadi kegagalan daya di tengah aktuasi.
 
-- [Simple, fast routing engine](https://laravel.com/docs/routing).
-- [Powerful dependency injection container](https://laravel.com/docs/container).
-- Multiple back-ends for [session](https://laravel.com/docs/session) and [cache](https://laravel.com/docs/cache) storage.
-- Expressive, intuitive [database ORM](https://laravel.com/docs/eloquent).
-- Database agnostic [schema migrations](https://laravel.com/docs/migrations).
-- [Robust background job processing](https://laravel.com/docs/queues).
-- [Real-time event broadcasting](https://laravel.com/docs/broadcasting).
+## Struktur Endpoint API (`/api/v1`)
 
-Laravel is accessible, powerful, and provides tools required for large, robust applications.
+| Method | Path | Auth | Fungsi |
+| --- | --- | --- | --- |
+| `GET` | `/api/v1/health` | Publik | Cek koneksi DB & `active_config_version` / `active_config_hash` |
+| `POST` | `/api/v1/auth/register` | Publik | Registrasi pengguna & pembuatan wallet IDR |
+| `POST` | `/api/v1/auth/login` | Publik | Login & penerbitan token Sanctum |
+| `GET` | `/api/v1/configs/active` | Publik | Konfigurasi peluang aktif |
+| `GET` | `/api/v1/pulls/{pull_id}/audit` | Publik | Data audit publik pull (EIP-712, VRF, config hash, status) |
+| `POST` | `/api/v1/webhooks/midtrans` | Signature SHA-512 | Webhook settlement/expire/cancel Midtrans Sandbox |
+| `GET` | `/api/v1/me` | Sanctum | Profil pengguna |
+| `POST` | `/api/v1/me/signers` | Sanctum | Menautkan alamat EVM signer pengguna |
+| `GET` | `/api/v1/wallet` | Sanctum | Saldo wallet & riwayat mutasi ledger |
+| `POST` / `GET` | `/api/v1/topups`, `/api/v1/topups/{order_id}` | Sanctum | Buat & cek top-up QRIS/VA Midtrans |
+| `POST` | `/api/v1/pulls/prepare` | Sanctum | Reserve saldo & siapkan EIP-712 `PullAuthorization` |
+| `POST` | `/api/v1/pulls/{pull_id}/confirm` | Sanctum | Verifikasi signature pemain & antrekan `SUBMIT_DRAW_ONCHAIN` |
+| `GET` | `/api/v1/pulls/{pull_id}` | Sanctum | Status pull, dispense, dan refund |
+| `POST` | `/api/v1/device/v1/machines/{code}/sessions` | HMAC Device | Pembuatan sesi QR dinamis oleh ESP32 |
+| `POST` | `/api/v1/device/v1/dispense/{dispense_id}/status` | HMAC Device | Pelaporan status dispense via HTTP fallback |
 
-## Learning Laravel
+## Setup Lokal & Konfigurasi
 
-Laravel has the most extensive and thorough [documentation](https://laravel.com/docs) and video tutorial library of all modern web application frameworks, making it a breeze to get started with the framework.
+1. Salin `backend/.env.example` menjadi `backend/.env` dan sesuaikan variabel database (`DB_HOST`, `DB_PORT`, `DB_DATABASE=blockchain_gacha`), Midtrans (`MIDTRANS_SERVER_KEY`, `MIDTRANS_CLIENT_KEY`), blockchain (`RPC_URL`, `CHAIN_ID=84532`, `GACHA_CONTRACT_ADDRESS`, `RELAYER_PRIVATE_KEY`, `BACKEND_SIGNER_KEY`, `REFUND_ATTESTOR_KEY`), dan MQTT (`MQTT_HOST`, `MQTT_PORT`, `MQTT_QOS=1`).
+2. Pastikan dependency kontrak di `../contracts` (`npm install`) sudah terpasang karena bridge `relayer-cli.mjs` menggunakan `viem` dari `contracts/node_modules`.
+3. Jalankan instalasi & seeder:
+   ```bash
+   cd backend
+   composer install
+   php artisan key:generate
+   php artisan migrate --seed
+   ```
 
-In addition, [Laracasts](https://laracasts.com) contains thousands of video tutorials on a range of topics including Laravel, modern PHP, unit testing, and JavaScript. Boost your skills by digging into our comprehensive video library.
+## Menjalankan Worker & Pengujian
 
-You can also watch bite-sized lessons with real-world projects on [Laravel Learn](https://laravel.com/learn), where you will be guided through building a Laravel application from scratch while learning PHP fundamentals.
-
-## Agentic Development
-
-Laravel's predictable structure and conventions make it ideal for AI coding agents like Claude Code, Cursor, and GitHub Copilot. Install [Laravel Boost](https://laravel.com/docs/ai) to supercharge your AI workflow:
-
-```bash
-composer require laravel/boost --dev
-
-php artisan boost:install
-```
-
-Boost provides your agent 15+ tools and skills that help agents build Laravel applications while following best practices.
-
-## Contributing
-
-Thank you for considering contributing to the Laravel framework! The contribution guide can be found in the [Laravel documentation](https://laravel.com/docs/contributions).
-
-## Code of Conduct
-
-In order to ensure that the Laravel community is welcoming to all, please review and abide by the [Code of Conduct](https://laravel.com/docs/contributions#code-of-conduct).
-
-## Security Vulnerabilities
-
-If you discover a security vulnerability within Laravel, please send an e-mail to Taylor Otwell via [taylor@laravel.com](mailto:taylor@laravel.com). All security vulnerabilities will be promptly addressed.
-
-## License
-
-The Laravel framework is open-sourced software licensed under the [MIT license](https://opensource.org/licenses/MIT).
+- **API Server**: `php artisan serve`
+- **Relayer On-Chain**: `php artisan outbox:process-chain --limit=25`
+- **Sinkronisasi Hasil VRF**: `php artisan chain:sync-draws --limit=25`
+- **Dispatcher MQTT QoS 1**: `php artisan outbox:dispatch-mqtt --limit=25`
+- **Listener Telemetri MQTT QoS 1**: `php artisan mqtt:listen`
+- **Suite Pengujian PHPUnit**:
+  ```bash
+  php vendor/bin/phpunit --testdox
+  ```

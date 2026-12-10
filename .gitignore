@@ -37,6 +37,7 @@ backend/public/storage
 # IoT / PlatformIO / Arduino & MQTT secrets
 iot/.pio/
 iot/build/
+iot/mqtt-e2e/node_modules/
 iot/esp32_gacha/include/config.h
 iot/mosquitto/passwd
 iot/mosquitto/acl

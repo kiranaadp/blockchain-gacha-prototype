@@ -237,9 +237,9 @@ const liveClient = createPublicClient({
   chain: baseSepolia,
   transport: http(process.env.BASE_SEPOLIA_RPC_URL || "https://sepolia.base.org"),
 });
-const LIVE_CONTRACT = "0xD7EDBA1B5a89B9567C8978932F2B790991Bc98e8";
+const LIVE_CONTRACT = "0x9D4b4CcFa2BA944a3291dc2e810aE366A069b281";
 const LIVE_PULL_ID =
-  "0xd64f0ee352576199ceb6c8c647067306c9d3cd84b68550c4580ff4b90064f8d7";
+  "0x32136aacd7e81a055f239b155ec5bb4573c4472c01575ee34f00d594a945b067";
 
 const liveAbi = parseAbi([
   "function getDraw(bytes32 pullId) external view returns ((bytes32 pullId, address player, bytes32 machineId, uint64 configVersion, bytes32 configHash, uint256 priceIdr, uint256 vrfRequestId, uint256 randomWord, bytes32 prizeId, uint64 requestedAt, uint64 fulfilledAt, uint8 status))",
