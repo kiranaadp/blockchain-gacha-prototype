@@ -67,6 +67,7 @@ const gacha = await viem.deployContract("GachaAuditDraw", [
     nativePayment: false,
   },
   60n,
+  0n,
 ]);
 
 await coordinator.write.addConsumer([subId, gacha.address]);

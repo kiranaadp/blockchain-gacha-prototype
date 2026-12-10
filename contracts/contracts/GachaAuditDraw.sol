@@ -106,6 +106,7 @@ contract GachaAuditDraw is AccessControl, EIP712, Pausable, VRFConsumerBaseV2Plu
     VrfConfig private _vrfConfig;
     uint64 public activeConfigVersion;
     uint64 public minCancelDelay;
+    uint64 public minActivationDelay;
 
     mapping(uint64 version => Config config) private _configs;
     mapping(bytes32 machineId => bool active) private _activeMachines;
@@ -161,6 +162,7 @@ contract GachaAuditDraw is AccessControl, EIP712, Pausable, VRFConsumerBaseV2Plu
         bool nativePayment
     );
     event MinCancelDelayUpdated(uint64 minCancelDelay);
+    event MinActivationDelayUpdated(uint64 minActivationDelay);
 
     // -------------------------------------------------------------------------
     // Errors
@@ -171,6 +173,12 @@ contract GachaAuditDraw is AccessControl, EIP712, Pausable, VRFConsumerBaseV2Plu
     error ConfigAlreadyExists(uint64 version);
     error ConfigDoesNotExist(uint64 version);
     error ConfigAlreadyActive(uint64 version);
+    error ActivationTimelockNotElapsed(
+        uint64 version,
+        uint64 proposedAt,
+        uint64 minDelay,
+        uint256 currentTimestamp
+    );
     error EmptyPrizeArray();
     error ArrayLengthMismatch(uint256 prizeIdsLength, uint256 weightsLength);
     error InvalidPrizeId(uint256 index);
@@ -203,12 +211,14 @@ contract GachaAuditDraw is AccessControl, EIP712, Pausable, VRFConsumerBaseV2Plu
      * @param vrfCoordinator Chainlink VRF v2.5 coordinator address.
      * @param initialVrfConfig Deployment-specific Chainlink VRF v2.5 configuration.
      * @param initialMinCancelDelay Minimum seconds before a PENDING draw may be cancelled.
+     * @param initialMinActivationDelay Minimum seconds between proposeConfig and activateConfig.
      */
     constructor(
         address admin,
         address vrfCoordinator,
         VrfConfig memory initialVrfConfig,
-        uint64 initialMinCancelDelay
+        uint64 initialMinCancelDelay,
+        uint64 initialMinActivationDelay
     ) EIP712("GachaAuditDraw", "1") VRFConsumerBaseV2Plus(vrfCoordinator) {
         if (admin == address(0)) {
             revert InvalidAdminAddress();
@@ -218,6 +228,7 @@ contract GachaAuditDraw is AccessControl, EIP712, Pausable, VRFConsumerBaseV2Plu
         _grantRole(DEFAULT_ADMIN_ROLE, admin);
         _vrfConfig = initialVrfConfig;
         minCancelDelay = initialMinCancelDelay;
+        minActivationDelay = initialMinActivationDelay;
 
         emit VrfConfigUpdated(
             initialVrfConfig.keyHash,
@@ -228,6 +239,7 @@ contract GachaAuditDraw is AccessControl, EIP712, Pausable, VRFConsumerBaseV2Plu
             initialVrfConfig.nativePayment
         );
         emit MinCancelDelayUpdated(initialMinCancelDelay);
+        emit MinActivationDelayUpdated(initialMinActivationDelay);
     }
 
     // -------------------------------------------------------------------------
@@ -287,7 +299,7 @@ contract GachaAuditDraw is AccessControl, EIP712, Pausable, VRFConsumerBaseV2Plu
     }
 
     /**
-     * @notice Activate a previously proposed configuration version.
+     * @notice Activate a previously proposed configuration version after the activation timelock elapses.
      */
     function activateConfig(uint64 version) external onlyRole(CONFIG_EXECUTOR_ROLE) {
         Config storage cfg = _configs[version];
@@ -296,6 +308,14 @@ contract GachaAuditDraw is AccessControl, EIP712, Pausable, VRFConsumerBaseV2Plu
         }
         if (activeConfigVersion == version) {
             revert ConfigAlreadyActive(version);
+        }
+        if (block.timestamp < uint256(cfg.proposedAt) + uint256(minActivationDelay)) {
+            revert ActivationTimelockNotElapsed(
+                version,
+                cfg.proposedAt,
+                minActivationDelay,
+                block.timestamp
+            );
         }
 
         uint64 nowTs = uint64(block.timestamp);
@@ -342,6 +362,14 @@ contract GachaAuditDraw is AccessControl, EIP712, Pausable, VRFConsumerBaseV2Plu
     function setMinCancelDelay(uint64 newMinCancelDelay) external onlyRole(DEFAULT_ADMIN_ROLE) {
         minCancelDelay = newMinCancelDelay;
         emit MinCancelDelayUpdated(newMinCancelDelay);
+    }
+
+    /**
+     * @notice Update the minimum timelock delay between config proposal and activation.
+     */
+    function setMinActivationDelay(uint64 newMinActivationDelay) external onlyRole(DEFAULT_ADMIN_ROLE) {
+        minActivationDelay = newMinActivationDelay;
+        emit MinActivationDelayUpdated(newMinActivationDelay);
     }
 
     function pause() external onlyRole(PAUSER_ROLE) {

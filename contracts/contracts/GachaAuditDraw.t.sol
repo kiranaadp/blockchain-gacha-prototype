@@ -4,10 +4,12 @@ pragma solidity ^0.8.24;
 import {Test} from "forge-std/Test.sol";
 import {VRFCoordinatorV2_5Mock} from "@chainlink/contracts/src/v0.8/vrf/mocks/VRFCoordinatorV2_5Mock.sol";
 import {GachaAuditDraw} from "./GachaAuditDraw.sol";
+import {GachaTimelockController} from "./governance/GachaTimelockController.sol";
 
 contract GachaAuditDrawTest is Test {
     VRFCoordinatorV2_5Mock internal coordinator;
     GachaAuditDraw internal gacha;
+    GachaTimelockController internal timelock;
 
     uint256 internal subId;
 
@@ -15,9 +17,12 @@ contract GachaAuditDrawTest is Test {
     uint256 internal constant BACKEND_SIGNER_PK = 0xBACE01;
     uint256 internal constant ATTACKER_PK = 0xBAD01;
 
+    uint64 internal constant ACTIVATION_DELAY = 300;
+
     address internal admin = address(this);
     address internal proposer = makeAddr("proposer");
-    address internal executor = makeAddr("executor");
+    address internal multisigProposer = makeAddr("multisigProposer");
+    address internal multisigExecutor = makeAddr("multisigExecutor");
     address internal machineAdmin = makeAddr("machineAdmin");
     address internal relayer = makeAddr("relayer");
     address internal operator = makeAddr("operator");
@@ -41,6 +46,12 @@ contract GachaAuditDrawTest is Test {
         subId = coordinator.createSubscription();
         coordinator.fundSubscription(subId, 100 ether);
 
+        address[] memory tlProposers = new address[](1);
+        tlProposers[0] = multisigProposer;
+        address[] memory tlExecutors = new address[](1);
+        tlExecutors[0] = multisigExecutor;
+        timelock = new GachaTimelockController(ACTIVATION_DELAY, tlProposers, tlExecutors, address(0));
+
         GachaAuditDraw.VrfConfig memory vrfCfg = GachaAuditDraw.VrfConfig({
             keyHash: KEY_HASH,
             subId: subId,
@@ -50,11 +61,11 @@ contract GachaAuditDrawTest is Test {
             nativePayment: false
         });
 
-        gacha = new GachaAuditDraw(admin, address(coordinator), vrfCfg, 60);
+        gacha = new GachaAuditDraw(admin, address(coordinator), vrfCfg, 60, ACTIVATION_DELAY);
         coordinator.addConsumer(subId, address(gacha));
 
         gacha.grantRole(gacha.CONFIG_PROPOSER_ROLE(), proposer);
-        gacha.grantRole(gacha.CONFIG_EXECUTOR_ROLE(), executor);
+        gacha.grantRole(gacha.CONFIG_EXECUTOR_ROLE(), address(timelock));
         gacha.grantRole(gacha.MACHINE_ADMIN_ROLE(), machineAdmin);
         gacha.grantRole(gacha.DRAW_RELAYER_ROLE(), relayer);
         gacha.grantRole(gacha.BACKEND_SIGNER_ROLE(), backendSigner);
@@ -82,8 +93,18 @@ contract GachaAuditDrawTest is Test {
         vm.prank(proposer);
         gacha.proposeConfig(1, prizes, weights, MANIFEST_HASH, "ipfs://manifest-v1");
 
-        vm.prank(executor);
-        gacha.activateConfig(1);
+        _scheduleAndExecuteActivation(1, keccak256("salt-v1"));
+    }
+
+    function _scheduleAndExecuteActivation(uint64 version, bytes32 salt) internal {
+        bytes memory data = abi.encodeCall(GachaAuditDraw.activateConfig, (version));
+        vm.prank(multisigProposer);
+        timelock.schedule(address(gacha), 0, data, bytes32(0), salt, ACTIVATION_DELAY);
+
+        vm.warp(block.timestamp + ACTIVATION_DELAY);
+
+        vm.prank(multisigExecutor);
+        timelock.execute(address(gacha), 0, data, bytes32(0), salt);
     }
 
     function _buildAuth(
@@ -122,6 +143,53 @@ contract GachaAuditDrawTest is Test {
         assertEq(cfg.totalWeight, 100);
         assertEq(cfg.prizeIds.length, 3);
         assertEq(gacha.activeConfigVersion(), 1);
+    }
+
+    function test_TimelockPreventsImmediateConfigActivation() public {
+        bytes32[] memory prizes = new bytes32[](2);
+        prizes[0] = PRIZE_COMMON;
+        prizes[1] = PRIZE_RARE;
+        uint32[] memory weights = new uint32[](2);
+        weights[0] = 80;
+        weights[1] = 20;
+
+        vm.prank(proposer);
+        gacha.proposeConfig(2, prizes, weights, MANIFEST_HASH, "ipfs://manifest-v2");
+
+        // 1. Direct EOA cannot bypass TimelockController
+        vm.prank(multisigExecutor);
+        vm.expectRevert();
+        gacha.activateConfig(2);
+
+        // 2. Direct call even from timelock address before minActivationDelay reverts on-chain
+        vm.prank(address(timelock));
+        vm.expectRevert(
+            abi.encodeWithSelector(
+                GachaAuditDraw.ActivationTimelockNotElapsed.selector,
+                uint64(2),
+                uint64(block.timestamp),
+                ACTIVATION_DELAY,
+                block.timestamp
+            )
+        );
+        gacha.activateConfig(2);
+
+        // 3. Scheduled via TimelockController cannot execute before delay elapses
+        bytes memory data = abi.encodeCall(GachaAuditDraw.activateConfig, (2));
+        bytes32 salt = keccak256("salt-v2");
+        vm.prank(multisigProposer);
+        timelock.schedule(address(gacha), 0, data, bytes32(0), salt, ACTIVATION_DELAY);
+
+        vm.prank(multisigExecutor);
+        vm.expectRevert();
+        timelock.execute(address(gacha), 0, data, bytes32(0), salt);
+
+        // 4. After delay elapses, TimelockController executes activation cleanly
+        vm.warp(block.timestamp + ACTIVATION_DELAY);
+        vm.prank(multisigExecutor);
+        timelock.execute(address(gacha), 0, data, bytes32(0), salt);
+
+        assertEq(gacha.activeConfigVersion(), 2);
     }
 
     function test_RequestDrawAndFulfillRandomWords() public {

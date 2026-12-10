@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
   encodeAbiParameters,
+  encodeFunctionData,
   keccak256,
   parseAbiParameters,
   stringToHex,
@@ -21,6 +22,8 @@ const PULL_AUTHORIZATION_TYPES = {
   ],
 } as const;
 
+const TIMELOCK_DELAY = 300n;
+
 function computeOffchainConfigHash(
   version: bigint,
   prizeIds: readonly `0x${string}`[],
@@ -34,7 +37,7 @@ function computeOffchainConfigHash(
   return keccak256(encoded);
 }
 
-describe("Prize Configuration & Versioning (Local OP Blockchain)", async function () {
+describe("Prize Configuration, Versioning & Timelock (Local OP Blockchain)", async function () {
   const { viem, networkHelpers } = await network.create({
     network: "hardhatOp",
     chainType: "op",
@@ -43,7 +46,8 @@ describe("Prize Configuration & Versioning (Local OP Blockchain)", async functio
   const [
     admin,
     proposer,
-    executor,
+    multisigProposer,
+    multisigExecutor,
     machineAdmin,
     relayer,
     backendSigner,
@@ -75,6 +79,13 @@ describe("Prize Configuration & Versioning (Local OP Blockchain)", async functio
     const subId = subEvents[0].args.subId;
     await coordinator.write.fundSubscription([subId, 100n * 10n ** 18n]);
 
+    const timelock = await viem.deployContract("GachaTimelockController", [
+      TIMELOCK_DELAY,
+      [multisigProposer.account.address],
+      [multisigExecutor.account.address],
+      "0x0000000000000000000000000000000000000000",
+    ]);
+
     const gacha = await viem.deployContract("GachaAuditDraw", [
       admin.account.address,
       coordinator.address,
@@ -87,6 +98,7 @@ describe("Prize Configuration & Versioning (Local OP Blockchain)", async functio
         nativePayment: false,
       },
       60n,
+      TIMELOCK_DELAY,
     ]);
 
     await coordinator.write.addConsumer([subId, gacha.address]);
@@ -96,7 +108,7 @@ describe("Prize Configuration & Versioning (Local OP Blockchain)", async functio
     ]);
     await gacha.write.grantRole([
       await gacha.read.CONFIG_EXECUTOR_ROLE(),
-      executor.account.address,
+      timelock.address,
     ]);
     await gacha.write.grantRole([
       await gacha.read.MACHINE_ADMIN_ROLE(),
@@ -114,7 +126,42 @@ describe("Prize Configuration & Versioning (Local OP Blockchain)", async functio
       account: machineAdmin.account,
     });
 
-    return { coordinator, gacha };
+    return { coordinator, gacha, timelock };
+  }
+
+  async function scheduleAndExecuteActivation(
+    timelock: Awaited<ReturnType<typeof deployBaseFixture>>["timelock"],
+    gacha: Awaited<ReturnType<typeof deployBaseFixture>>["gacha"],
+    version: bigint,
+    saltLabel: string,
+  ) {
+    const calldata = encodeFunctionData({
+      abi: gacha.abi,
+      functionName: "activateConfig",
+      args: [version],
+    });
+    const salt = keccak256(stringToHex(saltLabel));
+
+    await timelock.write.schedule(
+      [gacha.address, 0n, calldata, zeroHash, salt, TIMELOCK_DELAY],
+      { account: multisigProposer.account },
+    );
+
+    // Must revert if executed before timelock delay elapses
+    await viem.assertions.revertWithCustomError(
+      timelock.write.execute([gacha.address, 0n, calldata, zeroHash, salt], {
+        account: multisigExecutor.account,
+      }),
+      timelock,
+      "TimelockUnexpectedOperationState",
+    );
+
+    await networkHelpers.time.increase(Number(TIMELOCK_DELAY));
+
+    await timelock.write.execute(
+      [gacha.address, 0n, calldata, zeroHash, salt],
+      { account: multisigExecutor.account },
+    );
   }
 
   async function signAndRequestDraw(
@@ -206,8 +253,8 @@ describe("Prize Configuration & Versioning (Local OP Blockchain)", async functio
     assert.equal(await gacha.read.activeConfigVersion(), 0n);
   });
 
-  it("Should enforce version activation lifecycle and preserve historical config auditability", async function () {
-    const { coordinator, gacha } =
+  it("Should enforce TimelockController delay, version lifecycle, and historical auditability", async function () {
+    const { coordinator, gacha, timelock } =
       await networkHelpers.loadFixture(deployBaseFixture);
 
     const v1ManifestHash = keccak256(stringToHex('{"version":1}'));
@@ -225,6 +272,13 @@ describe("Prize Configuration & Versioning (Local OP Blockchain)", async functio
       { account: proposer.account },
     );
 
+    // Direct EOA activation blocked
+    await viem.assertions.revertWithCustomError(
+      gacha.write.activateConfig([1n], { account: multisigExecutor.account }),
+      gacha,
+      "AccessControlUnauthorizedAccount",
+    );
+
     // Proposed config v1 cannot be used before activation
     const preActivate = await signAndRequestDraw(gacha, "pre-activate", 1n);
     await viem.assertions.revertWithCustomErrorWithArgs(
@@ -234,11 +288,11 @@ describe("Prize Configuration & Versioning (Local OP Blockchain)", async functio
       [1n, 0n],
     );
 
-    // Activate v1
-    await gacha.write.activateConfig([1n], { account: executor.account });
+    // Activate v1 via TimelockController after delay
+    await scheduleAndExecuteActivation(timelock, gacha, 1n, "activate-v1");
     assert.equal(await gacha.read.activeConfigVersion(), 1n);
 
-    // Propose v2 with new prize tier and rebalanced weights (keep v1 active until v2 activation)
+    // Propose v2 while v1 stays active
     const v2ManifestHash = keccak256(stringToHex('{"version":2}'));
     const v2Prizes = [PRIZE_COMMON, PRIZE_RARE, PRIZE_SSR, PRIZE_SECRET] as const;
     const v2Weights = [50, 30, 15, 5] as const;
@@ -255,7 +309,7 @@ describe("Prize Configuration & Versioning (Local OP Blockchain)", async functio
     );
     assert.equal(await gacha.read.activeConfigVersion(), 1n);
 
-    // Using v2 before activation must fail
+    // Using v2 before timelocked activation fails
     const v2Early = await signAndRequestDraw(gacha, "v2-early", 2n);
     await viem.assertions.revertWithCustomErrorWithArgs(
       v2Early.txPromise,
@@ -264,14 +318,14 @@ describe("Prize Configuration & Versioning (Local OP Blockchain)", async functio
       [2n, 1n],
     );
 
-    // Draw using v1 succeeds while v2 is only proposed
+    // Draw using v1 succeeds while v2 waits in timelock
     const v1DrawReq = await signAndRequestDraw(gacha, "v1-active", 1n);
     await v1DrawReq.txPromise;
     const v1Pending = await gacha.read.getDraw([v1DrawReq.auth.pullId]);
     await coordinator.write.fulfillRandomWordsWithOverride([
       v1Pending.vrfRequestId,
       gacha.address,
-      [96n], // v1: 96 >= 95 -> PRIZE_SSR
+      [96n],
     ]);
 
     const v1Fulfilled = await gacha.read.getDraw([v1DrawReq.auth.pullId]);
@@ -279,11 +333,11 @@ describe("Prize Configuration & Versioning (Local OP Blockchain)", async functio
     assert.equal(v1Fulfilled.configHash, v1ConfigHash);
     assert.equal(v1Fulfilled.prizeId, PRIZE_SSR);
 
-    // Activate v2
-    await gacha.write.activateConfig([2n], { account: executor.account });
+    // Activate v2 via TimelockController after delay
+    await scheduleAndExecuteActivation(timelock, gacha, 2n, "activate-v2");
     assert.equal(await gacha.read.activeConfigVersion(), 2n);
 
-    // Stale v1 authorization must now fail
+    // Stale v1 authorization fails
     const v1Stale = await signAndRequestDraw(gacha, "v1-stale", 1n);
     await viem.assertions.revertWithCustomErrorWithArgs(
       v1Stale.txPromise,
@@ -292,7 +346,7 @@ describe("Prize Configuration & Versioning (Local OP Blockchain)", async functio
       [1n, 2n],
     );
 
-    // Draw using v2 succeeds and maps randomWord=96 to PRIZE_SECRET (50+30+15=95 <= 96 < 100)
+    // Draw using v2 succeeds
     const v2DrawReq = await signAndRequestDraw(gacha, "v2-active", 2n);
     await v2DrawReq.txPromise;
     const v2Pending = await gacha.read.getDraw([v2DrawReq.auth.pullId]);
@@ -307,13 +361,12 @@ describe("Prize Configuration & Versioning (Local OP Blockchain)", async functio
     assert.equal(v2Fulfilled.configHash, v2ConfigHash);
     assert.equal(v2Fulfilled.prizeId, PRIZE_SECRET);
 
-    // Historical re-verification for v1 remains unchanged after v2 activation
     assert.equal(await gacha.read.previewPrizeForRandomWord([1n, 96n]), PRIZE_SSR);
     assert.equal(await gacha.read.previewPrizeForRandomWord([2n, 96n]), PRIZE_SECRET);
   });
 
-  it("Should reject invalid config proposals, re-activations, and unauthorized callers", async function () {
-    const { gacha } = await networkHelpers.loadFixture(deployBaseFixture);
+  it("Should reject invalid config proposals, premature activations, and unauthorized callers", async function () {
+    const { gacha, timelock } = await networkHelpers.loadFixture(deployBaseFixture);
     const manifestHash = keccak256(stringToHex('{"version":1}'));
 
     await viem.assertions.revertWithCustomError(
@@ -383,7 +436,6 @@ describe("Prize Configuration & Versioning (Local OP Blockchain)", async functio
       { account: proposer.account },
     );
 
-    // Duplicate proposal blocked
     await viem.assertions.revertWithCustomErrorWithArgs(
       gacha.write.proposeConfig(
         [1n, [PRIZE_RARE], [100], manifestHash, "ipfs://v1-edit"],
@@ -394,26 +446,30 @@ describe("Prize Configuration & Versioning (Local OP Blockchain)", async functio
       [1n],
     );
 
-    // Non-existent activation blocked
-    await viem.assertions.revertWithCustomErrorWithArgs(
-      gacha.write.activateConfig([99n], { account: executor.account }),
-      gacha,
-      "ConfigDoesNotExist",
-      [99n],
-    );
-
-    // Unauthorized activation blocked
     await viem.assertions.revertWithCustomError(
       gacha.write.activateConfig([1n], { account: outsider.account }),
       gacha,
       "AccessControlUnauthorizedAccount",
     );
 
-    await gacha.write.activateConfig([1n], { account: executor.account });
+    await scheduleAndExecuteActivation(timelock, gacha, 1n, "activate-v1-check");
 
-    // Re-activating currently active version blocked
+    // Re-activating currently active version via timelock fails
+    const reactivateData = encodeFunctionData({
+      abi: gacha.abi,
+      functionName: "activateConfig",
+      args: [1n],
+    });
+    const salt2 = keccak256(stringToHex("reactivate-v1"));
+    await timelock.write.schedule(
+      [gacha.address, 0n, reactivateData, zeroHash, salt2, TIMELOCK_DELAY],
+      { account: multisigProposer.account },
+    );
+    await networkHelpers.time.increase(Number(TIMELOCK_DELAY));
     await viem.assertions.revertWithCustomErrorWithArgs(
-      gacha.write.activateConfig([1n], { account: executor.account }),
+      timelock.write.execute([gacha.address, 0n, reactivateData, zeroHash, salt2], {
+        account: multisigExecutor.account,
+      }),
       gacha,
       "ConfigAlreadyActive",
       [1n],

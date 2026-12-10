@@ -70,6 +70,7 @@ describe("GachaAuditDraw", async function () {
         nativePayment: false,
       },
       60n,
+      0n,
     ]);
 
     await coordinator.write.addConsumer([subId, gacha.address]);
