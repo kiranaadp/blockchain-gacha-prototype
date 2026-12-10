@@ -2,6 +2,8 @@
 
 ## Arsitektur Topik MQTT (QoS 1)
 
+Firmware ESP32 menggunakan library `256dpi/MQTT` (`<MQTT.h>`) dengan `MQTT_QOS = 1` dan `cleanSession = false`, sehingga publish telemetri (`telemetry/dispense`, `telemetry/heartbeat`), LWT, serta subscribe perintah (`cmd/dispense`, `cmd/reconcile`) berjalan penuh pada QoS 1 (`PUBACK` & session queuing).
+
 | Arah | Topic | Payload Kunci |
 | --- | --- | --- |
 | Backend → ESP32 | `gacha/{machine_code}/cmd/dispense` | `{ dispense_id, pull_id, prize_id, machine_code, issued_at }` |

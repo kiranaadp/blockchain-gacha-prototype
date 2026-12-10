@@ -8,6 +8,7 @@
 
 #define MQTT_HOST "192.168.1.10"
 #define MQTT_PORT 1883
+#define MQTT_QOS 1
 #define MQTT_USE_TLS false
 #define MQTT_USERNAME "gacha_esp32_001"
 #define MQTT_PASSWORD "CHANGE_ME_MQTT_PASSWORD"

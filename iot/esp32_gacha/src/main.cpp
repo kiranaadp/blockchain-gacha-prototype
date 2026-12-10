@@ -1,12 +1,16 @@
 #include <Arduino.h>
 #include <ArduinoJson.h>
+#include <MQTT.h>
 #include <Preferences.h>
-#include <PubSubClient.h>
 #include <WiFi.h>
 #if __has_include("config.h")
 #include "config.h"
 #else
 #include "config.example.h"
+#endif
+
+#ifndef MQTT_QOS
+#define MQTT_QOS 1
 #endif
 
 #include "DispenseStateMachine.h"
@@ -44,7 +48,8 @@ private:
 };
 
 WiFiClient wifiClient;
-PubSubClient mqttClient(wifiClient);
+// 256dpi/MQTT supports QoS 1 on publish(), subscribe(), and setWill() (PUBACK delivery).
+MQTTClient mqttClient(1024);
 NvsStateStorage nvsStorage;
 DispenseStateMachine stateMachine(nvsStorage);
 
@@ -61,7 +66,7 @@ bool readIrDetected() {
     return IR_ACTIVE_LOW ? (raw == LOW) : (raw == HIGH);
 }
 
-void publishDispenseTelemetry(const char* dispenseId, const char* status, const char* sensorResult) {
+bool publishDispenseTelemetry(const char* dispenseId, const char* status, const char* sensorResult) {
     JsonDocument doc;
     doc["dispense_id"] = dispenseId;
     doc["machine_code"] = MACHINE_CODE;
@@ -71,11 +76,10 @@ void publishDispenseTelemetry(const char* dispenseId, const char* status, const 
 
     String out;
     serializeJson(doc, out);
-    // PubSubClient publish(topic, payload, retained=false) with QoS 0/1 handled by broker/session
-    mqttClient.publish(telemetryDispenseTopic.c_str(), out.c_str(), false);
+    return mqttClient.publish(telemetryDispenseTopic, out, false, MQTT_QOS);
 }
 
-void publishHeartbeat(const char* status) {
+bool publishHeartbeat(const char* status) {
     JsonDocument doc;
     doc["machine_code"] = MACHINE_CODE;
     doc["status"] = status;
@@ -85,7 +89,7 @@ void publishHeartbeat(const char* status) {
 
     String out;
     serializeJson(doc, out);
-    mqttClient.publish(telemetryHeartbeatTopic.c_str(), out.c_str(), false);
+    return mqttClient.publish(telemetryHeartbeatTopic, out, false, MQTT_QOS);
 }
 
 bool runActuatorAndAwaitIr() {
@@ -112,25 +116,24 @@ bool runActuatorAndAwaitIr() {
     return detected;
 }
 
-void onMqttMessage(char* topic, byte* payload, unsigned int length) {
+void onMqttMessage(String& topic, String& payload) {
     JsonDocument doc;
-    DeserializationError err = deserializeJson(doc, payload, length);
+    DeserializationError err = deserializeJson(doc, payload);
     if (err) {
         return;
     }
 
-    String topicStr(topic);
     const char* dispenseIdRaw = doc["dispense_id"] | "";
     std::string dispenseId(dispenseIdRaw);
 
-    if (topicStr == cmdReconcileTopic) {
+    if (topic == cmdReconcileTopic) {
         if (stateMachine.reconcile(dispenseId)) {
             publishHeartbeat("online_reconciled");
         }
         return;
     }
 
-    if (topicStr == cmdDispenseTopic) {
+    if (topic == cmdDispenseTopic) {
         CommandDecision decision = stateMachine.onDispenseCommand(dispenseId);
         if (decision == CommandDecision::IGNORE_DUPLICATE_OR_LOCKED) {
             // Re-publish persisted state so backend stays synchronized on QoS 1 duplicates or UNKNOWN lock.
@@ -178,29 +181,30 @@ void ensureMqttConnected() {
 
     String clientId = String("esp32-") + MACHINE_CODE;
     String lwtPayload = String("{\"machine_code\":\"") + MACHINE_CODE + "\",\"status\":\"offline\"}";
+    bool hasUsername = (MQTT_USERNAME[0] != '\0');
 
     while (!mqttClient.connected()) {
-        bool ok = mqttClient.connect(
-            clientId.c_str(),
-            MQTT_USERNAME,
-            MQTT_PASSWORD,
-            telemetryHeartbeatTopic.c_str(),
-            1,
-            false,
-            lwtPayload.c_str()
-        );
+        // Persistent session (cleanSession = false) preserves queued QoS 1 commands across drops.
+        mqttClient.setOptions(15, false, 2000);
+        mqttClient.setWill(telemetryHeartbeatTopic.c_str(), lwtPayload.c_str(), false, MQTT_QOS);
+
+        bool ok = hasUsername
+            ? mqttClient.connect(clientId.c_str(), MQTT_USERNAME, MQTT_PASSWORD)
+            : mqttClient.connect(clientId.c_str());
+
         if (ok) {
-            mqttClient.subscribe(cmdDispenseTopic.c_str(), 1);
-            mqttClient.subscribe(cmdReconcileTopic.c_str(), 1);
+            mqttClient.subscribe(cmdDispenseTopic.c_str(), MQTT_QOS);
+            mqttClient.subscribe(cmdReconcileTopic.c_str(), MQTT_QOS);
             publishHeartbeat("online");
 
             if (pendingUnknownPublish && !stateMachine.lastDispenseId().empty()) {
-                publishDispenseTelemetry(
+                if (publishDispenseTelemetry(
                     stateMachine.lastDispenseId().c_str(),
                     "UNKNOWN",
                     "BOOT_POWER_LOSS"
-                );
-                pendingUnknownPublish = false;
+                )) {
+                    pendingUnknownPublish = false;
+                }
             }
         } else {
             delay(2000);
@@ -221,9 +225,8 @@ void setup() {
         pendingUnknownPublish = true;
     }
 
-    mqttClient.setServer(MQTT_HOST, MQTT_PORT);
-    mqttClient.setCallback(onMqttMessage);
-    mqttClient.setBufferSize(1024);
+    mqttClient.begin(MQTT_HOST, MQTT_PORT, wifiClient);
+    mqttClient.onMessage(onMqttMessage);
 }
 
 void loop() {
