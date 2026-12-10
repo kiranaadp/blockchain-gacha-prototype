@@ -1,0 +1,279 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Models\PaymentOrder;
+use App\Models\PaymentWebhookEvent;
+use App\Models\WalletLedger;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Config;
+use Illuminate\Support\Facades\Http;
+use Tests\TestCase;
+
+class MidtransIntegrationTest extends TestCase
+{
+    use RefreshDatabase;
+
+    private const TEST_SERVER_KEY = 'SB-Mid-server-TEST-KEY-12345';
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        Config::set('services.midtrans.is_production', false);
+        Config::set('services.midtrans.server_key', self::TEST_SERVER_KEY);
+        Config::set('services.midtrans.core_api_base_url', 'https://api.sandbox.midtrans.com');
+    }
+
+    private function registerUser(string $email = 'player@example.com'): string
+    {
+        $res = $this->postJson('/api/v1/auth/register', [
+            'name' => 'Player Test',
+            'email' => $email,
+            'password' => 'secret1234',
+        ]);
+
+        $res->assertStatus(201);
+
+        return (string) $res->json('data.token');
+    }
+
+    public function test_qris_topup_creation_idempotency_and_float_rejection(): void
+    {
+        $token = $this->registerUser();
+
+        Http::fake([
+            'https://api.sandbox.midtrans.com/v2/charge' => Http::response([
+                'status_code' => '201',
+                'transaction_id' => 'mid-tx-qris-001',
+                'transaction_status' => 'pending',
+                'expiry_time' => '2026-12-11 00:30:00',
+                'actions' => [
+                    [
+                        'name' => 'generate-qr-code',
+                        'method' => 'GET',
+                        'url' => 'https://api.sandbox.midtrans.com/v2/qris/qr-code-001',
+                    ],
+                ],
+            ], 201),
+        ]);
+
+        // Float amount rejected
+        $this->withToken($token)
+            ->withHeader('Idempotency-Key', 'topup-float-1')
+            ->postJson('/api/v1/topups', [
+                'amount' => 10000.5,
+                'payment_method' => 'qris',
+            ])
+            ->assertStatus(400)
+            ->assertJsonPath('error.code', 'VALIDATION_ERROR');
+
+        // Create QRIS order
+        $createRes = $this->withToken($token)
+            ->withHeader('Idempotency-Key', 'topup-req-001')
+            ->postJson('/api/v1/topups', [
+                'amount' => 50000,
+                'payment_method' => 'qris',
+            ]);
+
+        $createRes->assertStatus(201)
+            ->assertJsonPath('data.amount', 50000)
+            ->assertJsonPath('data.currency', 'IDR')
+            ->assertJsonPath('data.status', 'PENDING')
+            ->assertJsonPath('data.payment_method', 'qris')
+            ->assertJsonPath(
+                'data.payment_details.qr_code_url',
+                'https://api.sandbox.midtrans.com/v2/qris/qr-code-001',
+            );
+
+        $orderId = (string) $createRes->json('data.order_id');
+
+        // Same Idempotency-Key + same payload returns existing order without re-charging
+        $this->withToken($token)
+            ->withHeader('Idempotency-Key', 'topup-req-001')
+            ->postJson('/api/v1/topups', [
+                'amount' => 50000,
+                'payment_method' => 'qris',
+            ])
+            ->assertStatus(200)
+            ->assertJsonPath('data.order_id', $orderId);
+
+        Http::assertSentCount(1);
+
+        // Same Idempotency-Key + different payload -> 409 IDEMPOTENCY_CONFLICT
+        $this->withToken($token)
+            ->withHeader('Idempotency-Key', 'topup-req-001')
+            ->postJson('/api/v1/topups', [
+                'amount' => 75000,
+                'payment_method' => 'qris',
+            ])
+            ->assertStatus(409)
+            ->assertJsonPath('error.code', 'IDEMPOTENCY_CONFLICT');
+
+        // Wallet must NOT be credited before webhook verification
+        $this->withToken($token)
+            ->getJson('/api/v1/wallet')
+            ->assertOk()
+            ->assertJsonPath('data.available_balance', 0);
+
+        // Another user cannot view this order
+        $otherToken = $this->registerUser('other@example.com');
+        $this->app['auth']->forgetGuards();
+        $this->withToken($otherToken)
+            ->getJson("/api/v1/topups/{$orderId}")
+            ->assertStatus(403)
+            ->assertJsonPath('error.code', 'NOT_AUTHORIZED');
+    }
+
+    public function test_va_topup_encrypts_details_and_rejects_invalid_webhook_signature(): void
+    {
+        $token = $this->registerUser();
+
+        Http::fake([
+            'https://api.sandbox.midtrans.com/v2/charge' => Http::response([
+                'status_code' => '201',
+                'transaction_id' => 'mid-tx-va-001',
+                'transaction_status' => 'pending',
+                'expiry_time' => '2026-12-11 01:00:00',
+                'va_numbers' => [
+                    ['bank' => 'bca', 'va_number' => '80880000123456'],
+                ],
+            ], 201),
+        ]);
+
+        $res = $this->withToken($token)
+            ->withHeader('Idempotency-Key', 'topup-va-001')
+            ->postJson('/api/v1/topups', [
+                'amount' => 25000,
+                'payment_method' => 'va',
+                'bank_code' => 'bca',
+            ]);
+
+        $res->assertStatus(201)
+            ->assertJsonPath('data.payment_details.bank_code', 'bca')
+            ->assertJsonPath('data.payment_details.va_number', '80880000123456');
+
+        $orderId = (string) $res->json('data.order_id');
+        $order = PaymentOrder::query()->where('order_id', $orderId)->firstOrFail();
+
+        // Stored payload must be encrypted (raw VA number should not appear in ciphertext)
+        $this->assertNotEmpty($order->payment_details_encrypted);
+        $this->assertStringNotContainsString('80880000123456', (string) $order->payment_details_encrypted);
+
+        // Forged webhook signature rejected with 403
+        $this->postJson('/api/v1/webhooks/midtrans', [
+            'order_id' => $orderId,
+            'status_code' => '200',
+            'gross_amount' => '25000.00',
+            'transaction_status' => 'settlement',
+            'transaction_id' => 'mid-tx-va-001',
+            'signature_key' => 'deadbeef-invalid',
+        ])
+            ->assertStatus(403)
+            ->assertJsonPath('error.code', 'NOT_AUTHORIZED');
+
+        $this->withToken($token)
+            ->getJson('/api/v1/wallet')
+            ->assertJsonPath('data.available_balance', 0);
+    }
+
+    public function test_webhook_replay_35_times_credits_wallet_exactly_once(): void
+    {
+        $token = $this->registerUser();
+
+        Http::fake(function (\Illuminate\Http\Client\Request $request) {
+            $url = $request->url();
+            if (str_ends_with($url, '/v2/charge')) {
+                return Http::response([
+                    'status_code' => '201',
+                    'transaction_id' => 'mid-tx-replay-001',
+                    'transaction_status' => 'pending',
+                    'actions' => [
+                        [
+                            'name' => 'generate-qr-code',
+                            'method' => 'GET',
+                            'url' => 'https://api.sandbox.midtrans.com/v2/qris/qr-replay-001',
+                        ],
+                    ],
+                ], 201);
+            }
+
+            if (preg_match('#/v2/([^/]+)/status$#', $url, $matches) === 1) {
+                return Http::response([
+                    'status_code' => '200',
+                    'order_id' => $matches[1],
+                    'transaction_id' => 'mid-tx-replay-001',
+                    'transaction_status' => 'settlement',
+                    'fraud_status' => 'accept',
+                    'gross_amount' => '50000.00',
+                ], 200);
+            }
+
+            return Http::response([], 404);
+        });
+
+        $createRes = $this->withToken($token)
+            ->withHeader('Idempotency-Key', 'topup-replay-001')
+            ->postJson('/api/v1/topups', [
+                'amount' => 50000,
+                'payment_method' => 'qris',
+            ]);
+
+        $createRes->assertStatus(201);
+        $orderId = (string) $createRes->json('data.order_id');
+
+        $grossAmount = '50000.00';
+        $statusCode = '200';
+        $signatureKey = hash('sha512', $orderId.$statusCode.$grossAmount.self::TEST_SERVER_KEY);
+
+        $webhookPayload = [
+            'order_id' => $orderId,
+            'status_code' => $statusCode,
+            'gross_amount' => $grossAmount,
+            'transaction_status' => 'settlement',
+            'transaction_id' => 'mid-tx-replay-001',
+            'payment_type' => 'qris',
+            'fraud_status' => 'accept',
+            'signature_key' => $signatureKey,
+        ];
+
+        // Technical Acceptance Test #1: Replay same webhook >= 30 times
+        for ($i = 1; $i <= 35; $i++) {
+            $res = $this->postJson('/api/v1/webhooks/midtrans', $webhookPayload);
+            $res->assertOk()
+                ->assertJsonPath('data.order_id', $orderId)
+                ->assertJsonPath('data.status', 'SETTLED')
+                ->assertJsonPath('data.already_processed', $i > 1);
+        }
+
+        // Exactly 1 TOPUP_CREDIT ledger row and 50,000 IDR balance
+        $this->assertSame(1, WalletLedger::query()->where('entry_type', WalletLedger::TYPE_TOPUP_CREDIT)->count());
+        $this->assertSame(1, PaymentWebhookEvent::query()->where('order_id', $orderId)->count());
+
+        $event = PaymentWebhookEvent::query()->where('order_id', $orderId)->firstOrFail();
+        $this->assertTrue($event->signature_valid);
+        $this->assertTrue($event->status_api_verified);
+        $this->assertArrayNotHasKey('signature_key', $event->sanitized_payload ?? []);
+
+        $this->withToken($token)
+            ->getJson('/api/v1/wallet')
+            ->assertOk()
+            ->assertJsonPath('data.available_balance', 50000)
+            ->assertJsonPath('data.reserved_balance', 0);
+    }
+
+    public function test_returns_503_when_midtrans_server_key_missing_or_provider_down(): void
+    {
+        $token = $this->registerUser();
+        Config::set('services.midtrans.server_key', '');
+
+        $this->withToken($token)
+            ->withHeader('Idempotency-Key', 'topup-unconfigured')
+            ->postJson('/api/v1/topups', [
+                'amount' => 10000,
+                'payment_method' => 'qris',
+            ])
+            ->assertStatus(503)
+            ->assertJsonPath('error.code', 'DEPENDENCY_UNAVAILABLE');
+    }
+}

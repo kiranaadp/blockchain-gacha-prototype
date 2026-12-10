@@ -1,0 +1,11 @@
+# Per-actor topic ACLs (Section 7)
+
+# Backend service account: subscribes to telemetry and publishes commands
+user gacha_backend
+topic read gacha/+/telemetry/#
+topic write gacha/+/cmd/#
+
+# Physical machine GACHA-001: subscribes only to its commands and publishes its telemetry
+user gacha_esp32_001
+topic read gacha/GACHA-001/cmd/#
+topic write gacha/GACHA-001/telemetry/#

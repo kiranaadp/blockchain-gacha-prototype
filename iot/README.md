@@ -1,0 +1,29 @@
+# IoT ESP32 & MQTT Integration
+
+## Arsitektur Topik MQTT (QoS 1)
+
+| Arah | Topic | Payload Kunci |
+| --- | --- | --- |
+| Backend → ESP32 | `gacha/{machine_code}/cmd/dispense` | `{ dispense_id, pull_id, prize_id, machine_code, issued_at }` |
+| Backend → ESP32 | `gacha/{machine_code}/cmd/reconcile` | `{ dispense_id, resolution, reconciled_at }` |
+| ESP32 → Backend | `gacha/{machine_code}/telemetry/dispense` | `{ dispense_id, machine_code, status, sensor_result, uptime_ms }` |
+| ESP32 → Backend | `gacha/{machine_code}/telemetry/heartbeat` | `{ machine_code, status, fsm_state, last_dispense_id, uptime_ms }` |
+
+## Invariant Keamanan Perangkat (`DispenseStateMachine`)
+
+1. **NVS Persistence**: Sebelum menggerakkan aktuator, ESP32 menyimpan `state = ACTUATING` dan `dispense_id` ke NVS (`Preferences`).
+2. **Pemulihan Power/Network Loss**: Saat reboot, jika status di NVS adalah `ACTUATING`, firmware otomatis masuk status **`UNKNOWN`**, **tidak menggerakkan aktuator ulang**, mengirim telemetri `UNKNOWN`, dan menolak perintah baru hingga menerima `cmd/reconcile`.
+3. **Deduplikasi QoS 1**: Perintah `cmd/dispense` dengan `dispense_id` yang sama (`== last_dispense_id`) atau saat `state != IDLE` diabaikan agar maksimal 1 gerakan aktuator per `dispense_id`.
+
+## Menjalankan Listener & Outbox Worker Laravel
+
+```bash
+cd backend
+php artisan mqtt:listen
+php artisan outbox:dispatch-mqtt
+```
+
+## Build Firmware ESP32 (PlatformIO)
+
+1. Salin `iot/esp32_gacha/include/config.example.h` menjadi `iot/esp32_gacha/include/config.h` dan isi kredensial Wi-Fi + MQTT.
+2. Jalankan `pio run` di `iot/esp32_gacha/`.

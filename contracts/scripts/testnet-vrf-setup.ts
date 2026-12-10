@@ -1,0 +1,172 @@
+import { keccak256, parseAbi, stringToHex } from "viem";
+import { network } from "hardhat";
+
+const VRF_COORDINATOR_ABI = parseAbi([
+  "function getSubscription(uint256 subId) external view returns (uint96 balance, uint96 nativeBalance, uint64 reqCount, address owner, address[] consumers)",
+  "function addConsumer(uint256 subId, address consumer) external",
+]);
+
+function requireEnv(name: string): string {
+  const value = process.env[name]?.trim();
+  if (!value) {
+    throw new Error(`Missing required environment variable: ${name}`);
+  }
+  return value;
+}
+
+const contractAddress = requireEnv("GACHA_CONTRACT_ADDRESS") as `0x${string}`;
+const subId = BigInt(requireEnv("VRF_SUBSCRIPTION_ID"));
+const machineCode = process.env.INITIAL_MACHINE_CODE?.trim() || "GACHA-001";
+const backendSignerAddress = (process.env.BACKEND_SIGNER_ADDRESS?.trim() || "") as `0x${string}` | "";
+const relayerAddress = (process.env.DRAW_RELAYER_ADDRESS?.trim() || "") as `0x${string}` | "";
+
+const { viem } = await network.create();
+const publicClient = await viem.getPublicClient();
+const [deployer] = await viem.getWalletClients();
+
+const chainId = await publicClient.getChainId();
+const gacha = await viem.getContractAt("GachaAuditDraw", contractAddress);
+const coordinatorAddress = await gacha.read.s_vrfCoordinator();
+
+console.log("=== Chainlink VRF v2.5 Setup & Verification ===");
+console.log("Chain ID           :", chainId);
+console.log("Caller             :", deployer.account.address);
+console.log("GachaAuditDraw     :", gacha.address);
+console.log("VRF Coordinator    :", coordinatorAddress);
+console.log("Subscription ID    :", subId.toString());
+
+const [balance, nativeBalance, reqCount, subOwner, consumers] =
+  await publicClient.readContract({
+    address: coordinatorAddress,
+    abi: VRF_COORDINATOR_ABI,
+    functionName: "getSubscription",
+    args: [subId],
+  });
+
+console.log("Sub Owner          :", subOwner);
+console.log("Sub LINK Balance   :", balance.toString(), "juels");
+console.log("Sub Native Balance :", nativeBalance.toString(), "wei");
+console.log("Sub Request Count  :", reqCount.toString());
+
+const isConsumer = consumers.some(
+  (addr) => addr.toLowerCase() === gacha.address.toLowerCase(),
+);
+console.log("Consumer Registered:", isConsumer);
+
+if (!isConsumer) {
+  if (subOwner.toLowerCase() === deployer.account.address.toLowerCase()) {
+    console.log("Adding GachaAuditDraw as VRF consumer...");
+    const addTx = await deployer.writeContract({
+      address: coordinatorAddress,
+      abi: VRF_COORDINATOR_ABI,
+      functionName: "addConsumer",
+      args: [subId, gacha.address],
+    });
+    await publicClient.waitForTransactionReceipt({ hash: addTx });
+    console.log("Consumer added in tx:", addTx);
+  } else {
+    console.log(
+      `ACTION REQUIRED: ${deployer.account.address} is not the subscription owner (${subOwner}). Add ${gacha.address} as a consumer at https://vrf.chain.link/`,
+    );
+  }
+}
+
+// Bootstrap prototype roles, machine, and config v1 if caller holds DEFAULT_ADMIN_ROLE
+const defaultAdminRole = await gacha.read.DEFAULT_ADMIN_ROLE();
+const isAdmin = await gacha.read.hasRole([defaultAdminRole, deployer.account.address]);
+
+if (isAdmin) {
+  const roleTargets: Array<{ name: string; role: `0x${string}`; addr: `0x${string}` }> = [
+    {
+      name: "CONFIG_PROPOSER_ROLE",
+      role: await gacha.read.CONFIG_PROPOSER_ROLE(),
+      addr: deployer.account.address,
+    },
+    {
+      name: "CONFIG_EXECUTOR_ROLE",
+      role: await gacha.read.CONFIG_EXECUTOR_ROLE(),
+      addr: deployer.account.address,
+    },
+    {
+      name: "MACHINE_ADMIN_ROLE",
+      role: await gacha.read.MACHINE_ADMIN_ROLE(),
+      addr: deployer.account.address,
+    },
+    {
+      name: "OPERATOR_ROLE",
+      role: await gacha.read.OPERATOR_ROLE(),
+      addr: deployer.account.address,
+    },
+    {
+      name: "REFUND_ATTESTOR_ROLE",
+      role: await gacha.read.REFUND_ATTESTOR_ROLE(),
+      addr: deployer.account.address,
+    },
+    {
+      name: "PAUSER_ROLE",
+      role: await gacha.read.PAUSER_ROLE(),
+      addr: deployer.account.address,
+    },
+    {
+      name: "DRAW_RELAYER_ROLE",
+      role: await gacha.read.DRAW_RELAYER_ROLE(),
+      addr: relayerAddress || deployer.account.address,
+    },
+    {
+      name: "BACKEND_SIGNER_ROLE",
+      role: await gacha.read.BACKEND_SIGNER_ROLE(),
+      addr: backendSignerAddress || deployer.account.address,
+    },
+  ];
+
+  for (const item of roleTargets) {
+    if (!(await gacha.read.hasRole([item.role, item.addr]))) {
+      const tx = await gacha.write.grantRole([item.role, item.addr]);
+      await publicClient.waitForTransactionReceipt({ hash: tx });
+      console.log(`Granted ${item.name} -> ${item.addr}`);
+    }
+  }
+
+  const machineId = keccak256(stringToHex(machineCode));
+  if (!(await gacha.read.isMachineActive([machineId]))) {
+    const tx = await gacha.write.registerMachine([machineId]);
+    await publicClient.waitForTransactionReceipt({ hash: tx });
+    console.log(`Registered machine ${machineCode} (${machineId})`);
+  }
+
+  if ((await gacha.read.activeConfigVersion()) === 0n) {
+    const manifestCanonical = JSON.stringify({
+      version: 1,
+      currency: "IDR",
+      price_idr: 10000,
+      prizes: [
+        { id: "PRIZE_COMMON", weight: 70 },
+        { id: "PRIZE_RARE", weight: 25 },
+        { id: "PRIZE_SSR", weight: 5 },
+      ],
+    });
+    const manifestHash = keccak256(stringToHex(manifestCanonical));
+    const prizeIds = [
+      keccak256(stringToHex("PRIZE_COMMON")),
+      keccak256(stringToHex("PRIZE_RARE")),
+      keccak256(stringToHex("PRIZE_SSR")),
+    ];
+    const weights = [70, 25, 5];
+
+    const proposeTx = await gacha.write.proposeConfig([
+      1n,
+      prizeIds,
+      weights,
+      manifestHash,
+      "https://example.invalid/gacha/manifest-v1.json",
+    ]);
+    await publicClient.waitForTransactionReceipt({ hash: proposeTx });
+
+    const activateTx = await gacha.write.activateConfig([1n]);
+    await publicClient.waitForTransactionReceipt({ hash: activateTx });
+    console.log("Proposed & activated config version 1");
+  }
+}
+
+console.log("Active Config Version:", (await gacha.read.activeConfigVersion()).toString());
+console.log("Setup verification complete.");

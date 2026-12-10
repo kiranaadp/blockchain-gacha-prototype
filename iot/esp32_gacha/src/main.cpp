@@ -1,0 +1,238 @@
+#include <Arduino.h>
+#include <ArduinoJson.h>
+#include <Preferences.h>
+#include <PubSubClient.h>
+#include <WiFi.h>
+#if __has_include("config.h")
+#include "config.h"
+#else
+#include "config.example.h"
+#endif
+
+#include "DispenseStateMachine.h"
+
+using gacha::CommandDecision;
+using gacha::DispenseState;
+using gacha::DispenseStateMachine;
+using gacha::IStateStorage;
+using gacha::stateToString;
+
+class NvsStateStorage : public IStateStorage {
+public:
+    void begin() { prefs_.begin("gacha_nvs", false); }
+
+    DispenseState loadState() override {
+        uint8_t raw = prefs_.getUChar("state", static_cast<uint8_t>(DispenseState::IDLE));
+        if (raw > static_cast<uint8_t>(DispenseState::UNKNOWN)) {
+            return DispenseState::UNKNOWN;
+        }
+        return static_cast<DispenseState>(raw);
+    }
+
+    std::string loadLastDispenseId() override {
+        String val = prefs_.getString("dispense_id", "");
+        return std::string(val.c_str());
+    }
+
+    void saveState(DispenseState state, const std::string& dispenseId) override {
+        prefs_.putUChar("state", static_cast<uint8_t>(state));
+        prefs_.putString("dispense_id", dispenseId.c_str());
+    }
+
+private:
+    Preferences prefs_;
+};
+
+WiFiClient wifiClient;
+PubSubClient mqttClient(wifiClient);
+NvsStateStorage nvsStorage;
+DispenseStateMachine stateMachine(nvsStorage);
+
+String cmdDispenseTopic = String(TOPIC_PREFIX) + "/" + MACHINE_CODE + "/cmd/dispense";
+String cmdReconcileTopic = String(TOPIC_PREFIX) + "/" + MACHINE_CODE + "/cmd/reconcile";
+String telemetryDispenseTopic = String(TOPIC_PREFIX) + "/" + MACHINE_CODE + "/telemetry/dispense";
+String telemetryHeartbeatTopic = String(TOPIC_PREFIX) + "/" + MACHINE_CODE + "/telemetry/heartbeat";
+
+unsigned long lastHeartbeatAt = 0;
+bool pendingUnknownPublish = false;
+
+bool readIrDetected() {
+    int raw = digitalRead(PIN_IR_SENSOR);
+    return IR_ACTIVE_LOW ? (raw == LOW) : (raw == HIGH);
+}
+
+void publishDispenseTelemetry(const char* dispenseId, const char* status, const char* sensorResult) {
+    JsonDocument doc;
+    doc["dispense_id"] = dispenseId;
+    doc["machine_code"] = MACHINE_CODE;
+    doc["status"] = status;
+    doc["sensor_result"] = sensorResult;
+    doc["uptime_ms"] = millis();
+
+    String out;
+    serializeJson(doc, out);
+    // PubSubClient publish(topic, payload, retained=false) with QoS 0/1 handled by broker/session
+    mqttClient.publish(telemetryDispenseTopic.c_str(), out.c_str(), false);
+}
+
+void publishHeartbeat(const char* status) {
+    JsonDocument doc;
+    doc["machine_code"] = MACHINE_CODE;
+    doc["status"] = status;
+    doc["fsm_state"] = stateToString(stateMachine.state());
+    doc["last_dispense_id"] = stateMachine.lastDispenseId().c_str();
+    doc["uptime_ms"] = millis();
+
+    String out;
+    serializeJson(doc, out);
+    mqttClient.publish(telemetryHeartbeatTopic.c_str(), out.c_str(), false);
+}
+
+bool runActuatorAndAwaitIr() {
+    digitalWrite(PIN_ACTUATOR, HIGH);
+    unsigned long startMs = millis();
+    unsigned long activeSinceMs = 0;
+    bool detected = false;
+
+    while (millis() - startMs < ACTUATE_TIMEOUT_MS) {
+        if (readIrDetected()) {
+            if (activeSinceMs == 0) {
+                activeSinceMs = millis();
+            } else if (millis() - activeSinceMs >= IR_DEBOUNCE_MS) {
+                detected = true;
+                break;
+            }
+        } else {
+            activeSinceMs = 0;
+        }
+        delay(5);
+    }
+
+    digitalWrite(PIN_ACTUATOR, LOW);
+    return detected;
+}
+
+void onMqttMessage(char* topic, byte* payload, unsigned int length) {
+    JsonDocument doc;
+    DeserializationError err = deserializeJson(doc, payload, length);
+    if (err) {
+        return;
+    }
+
+    String topicStr(topic);
+    const char* dispenseIdRaw = doc["dispense_id"] | "";
+    std::string dispenseId(dispenseIdRaw);
+
+    if (topicStr == cmdReconcileTopic) {
+        if (stateMachine.reconcile(dispenseId)) {
+            publishHeartbeat("online_reconciled");
+        }
+        return;
+    }
+
+    if (topicStr == cmdDispenseTopic) {
+        CommandDecision decision = stateMachine.onDispenseCommand(dispenseId);
+        if (decision == CommandDecision::IGNORE_DUPLICATE_OR_LOCKED) {
+            // Re-publish persisted state so backend stays synchronized on QoS 1 duplicates or UNKNOWN lock.
+            if (!stateMachine.lastDispenseId().empty()) {
+                publishDispenseTelemetry(
+                    stateMachine.lastDispenseId().c_str(),
+                    stateToString(stateMachine.state()),
+                    stateMachine.state() == DispenseState::UNKNOWN ? "LOCKED_UNKNOWN" : "DUPLICATE_IGNORED"
+                );
+            }
+            return;
+        }
+
+        // State ACTUATING + dispense_id are now persisted in NVS before moving actuator.
+        publishDispenseTelemetry(dispenseId.c_str(), "ACTUATING", "ACTUATOR_STARTED");
+
+        bool itemDetected = runActuatorAndAwaitIr();
+        DispenseState finalState = stateMachine.completeActuation(itemDetected);
+
+        publishDispenseTelemetry(
+            dispenseId.c_str(),
+            stateToString(finalState),
+            itemDetected ? "ITEM_DETECTED" : "NO_DROP_DETECTED"
+        );
+
+        stateMachine.resetForNextCycleIfTerminal();
+    }
+}
+
+void ensureWifiConnected() {
+    if (WiFi.status() == WL_CONNECTED) {
+        return;
+    }
+    WiFi.mode(WIFI_STA);
+    WiFi.begin(WIFI_SSID, WIFI_PASSWORD);
+    while (WiFi.status() != WL_CONNECTED) {
+        delay(500);
+    }
+}
+
+void ensureMqttConnected() {
+    if (mqttClient.connected()) {
+        return;
+    }
+
+    String clientId = String("esp32-") + MACHINE_CODE;
+    String lwtPayload = String("{\"machine_code\":\"") + MACHINE_CODE + "\",\"status\":\"offline\"}";
+
+    while (!mqttClient.connected()) {
+        bool ok = mqttClient.connect(
+            clientId.c_str(),
+            MQTT_USERNAME,
+            MQTT_PASSWORD,
+            telemetryHeartbeatTopic.c_str(),
+            1,
+            false,
+            lwtPayload.c_str()
+        );
+        if (ok) {
+            mqttClient.subscribe(cmdDispenseTopic.c_str(), 1);
+            mqttClient.subscribe(cmdReconcileTopic.c_str(), 1);
+            publishHeartbeat("online");
+
+            if (pendingUnknownPublish && !stateMachine.lastDispenseId().empty()) {
+                publishDispenseTelemetry(
+                    stateMachine.lastDispenseId().c_str(),
+                    "UNKNOWN",
+                    "BOOT_POWER_LOSS"
+                );
+                pendingUnknownPublish = false;
+            }
+        } else {
+            delay(2000);
+        }
+    }
+}
+
+void setup() {
+    Serial.begin(115200);
+    pinMode(PIN_ACTUATOR, OUTPUT);
+    digitalWrite(PIN_ACTUATOR, LOW);
+    pinMode(PIN_IR_SENSOR, IR_ACTIVE_LOW ? INPUT_PULLUP : INPUT);
+
+    nvsStorage.begin();
+    DispenseState bootState = stateMachine.recoverOnBoot();
+    if (bootState == DispenseState::UNKNOWN) {
+        // Power/network lost while ACTUATING -> hold in UNKNOWN until operator reconciles.
+        pendingUnknownPublish = true;
+    }
+
+    mqttClient.setServer(MQTT_HOST, MQTT_PORT);
+    mqttClient.setCallback(onMqttMessage);
+    mqttClient.setBufferSize(1024);
+}
+
+void loop() {
+    ensureWifiConnected();
+    ensureMqttConnected();
+    mqttClient.loop();
+
+    if (millis() - lastHeartbeatAt >= HEARTBEAT_INTERVAL_MS) {
+        lastHeartbeatAt = millis();
+        publishHeartbeat("online");
+    }
+}

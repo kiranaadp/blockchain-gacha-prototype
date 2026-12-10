@@ -1,0 +1,31 @@
+{
+  "name": "contracts",
+  "version": "1.0.0",
+  "type": "module",
+  "scripts": {
+    "build": "hardhat build",
+    "build:prod": "hardhat build --build-profile production",
+    "clean": "hardhat clean",
+    "test": "hardhat test",
+    "test:solidity": "hardhat test solidity",
+    "test:nodejs": "hardhat test nodejs",
+    "typecheck": "tsc --noEmit",
+    "verify:config": "hardhat run scripts/verify-config-versioning.ts",
+    "deploy:base-sepolia": "hardhat ignition deploy ignition/modules/GachaAuditDraw.ts --network baseSepolia",
+    "vrf:setup": "hardhat run scripts/testnet-vrf-setup.ts",
+    "vrf:draw": "hardhat run scripts/testnet-vrf-draw.ts"
+  },
+  "devDependencies": {
+    "@nomicfoundation/hardhat-ignition": "^3.1.11",
+    "@nomicfoundation/hardhat-toolbox-viem": "^5.0.7",
+    "@types/node": "^22.20.8",
+    "forge-std": "github:foundry-rs/forge-std#v1.17.0",
+    "hardhat": "^3.25.0",
+    "typescript": "~6.0.3",
+    "viem": "^2.58.10"
+  },
+  "dependencies": {
+    "@chainlink/contracts": "^2.0.0",
+    "@openzeppelin/contracts": "^5.6.1"
+  }
+}

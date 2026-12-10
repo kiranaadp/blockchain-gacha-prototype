@@ -1,0 +1,43 @@
+# OS / Editor
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# Environment & Secrets (NEVER commit real secrets or private keys)
+.env
+.env.*
+!.env.example
+contracts/.env
+contracts/.env.*
+!contracts/.env.example
+backend/.env
+backend/.env.*
+!backend/.env.example
+
+# Node / Hardhat 3 (contracts/)
+node_modules/
+contracts/node_modules/
+contracts/cache/
+contracts/artifacts/
+contracts/typechain-types/
+contracts/coverage/
+contracts/ignition/deployments/
+*.log
+npm-debug.log*
+
+# Laravel (backend/ - future)
+backend/vendor/
+backend/storage/*.key
+backend/public/hot
+backend/public/storage
+
+# IoT / PlatformIO / Arduino & MQTT secrets
+iot/.pio/
+iot/build/
+iot/esp32_gacha/include/config.h
+iot/mosquitto/passwd
+iot/mosquitto/acl
+iot/mosquitto/data/
