@@ -51,6 +51,19 @@ class PullApiTest extends TestCase
             {
                 return [];
             }
+
+            public function cancelPendingDraw(string $pullId, string $reasonHash): array
+            {
+                return [];
+            }
+
+            public function verifyPersonalSign(string $expectedAddress, string $message, string $signature): array
+            {
+                return [
+                    'valid' => ! str_starts_with($signature, '0x00'),
+                    'recovered_address' => $expectedAddress,
+                ];
+            }
         });
     }
 
@@ -65,10 +78,17 @@ class PullApiTest extends TestCase
         $token = (string) $reg->json('data.token');
         $user = User::query()->where('email', 'pull@example.com')->firstOrFail();
 
+        $challenge = $this->withToken($token)
+            ->getJson('/api/v1/me/signers/challenge?chain_id=84532&signer_address=0x34029B4540fc2b4Ad7cD908e2c5dd899e3922fAE')
+            ->assertOk()
+            ->json('data.message');
+
         $this->withToken($token)
             ->postJson('/api/v1/me/signers', [
                 'chain_id' => 84532,
                 'signer_address' => '0x34029B4540fc2b4Ad7cD908e2c5dd899e3922fAE',
+                'message' => $challenge,
+                'signature' => '0x'.str_repeat('ab', 64).'1b',
             ])->assertStatus(201);
 
         // Machine issues QR nonce

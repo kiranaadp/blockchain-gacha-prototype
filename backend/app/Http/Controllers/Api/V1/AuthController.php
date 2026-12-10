@@ -2,6 +2,8 @@
 
 namespace App\Http\Controllers\Api\V1;
 
+use App\Contracts\BlockchainRelayer;
+use App\Exceptions\BlockchainRelayerException;
 use App\Http\Controllers\Controller;
 use App\Models\User;
 use App\Models\UserSigner;
@@ -128,21 +130,79 @@ class AuthController extends Controller
         ]);
     }
 
-    public function linkSigner(Request $request): JsonResponse
+    public function signerChallenge(Request $request): JsonResponse
     {
         $validated = $request->validate([
             'chain_id' => ['required', 'integer', 'min:1'],
             'signer_address' => ['required', 'string', 'regex:/^0x[0-9a-fA-F]{40}$/'],
+        ]);
+
+        /** @var User $user */
+        $user = $request->user();
+        $normalizedAddress = strtolower($validated['signer_address']);
+        $chainId = (int) $validated['chain_id'];
+
+        return response()->json([
+            'data' => [
+                'chain_id' => $chainId,
+                'signer_address' => $normalizedAddress,
+                'message' => $this->buildSignerChallengeMessage($user->public_id, $chainId, $normalizedAddress),
+            ],
+        ]);
+    }
+
+    public function linkSigner(Request $request, BlockchainRelayer $relayer): JsonResponse
+    {
+        $validated = $request->validate([
+            'chain_id' => ['required', 'integer', 'min:1'],
+            'signer_address' => ['required', 'string', 'regex:/^0x[0-9a-fA-F]{40}$/'],
+            'message' => ['required', 'string', 'max:500'],
+            'signature' => ['required', 'string', 'regex:/^0x[0-9a-fA-F]{130}$/'],
             'auth_method' => ['sometimes', 'string', Rule::in(['TEST_EOA', 'EMBEDDED', 'PASSKEY'])],
             'is_primary' => ['sometimes', 'boolean'],
         ]);
 
         /** @var User $user */
         $user = $request->user();
+        $chainId = (int) $validated['chain_id'];
         $normalizedAddress = strtolower($validated['signer_address']);
+        $expectedChallenge = $this->buildSignerChallengeMessage($user->public_id, $chainId, $normalizedAddress);
+
+        if (trim((string) $validated['message']) !== $expectedChallenge) {
+            return response()->json([
+                'error' => [
+                    'code' => 'VALIDATION_ERROR',
+                    'message' => 'Signer challenge message does not match authenticated user, chain, and signer address.',
+                ],
+            ], 422);
+        }
+
+        try {
+            $verify = $relayer->verifyPersonalSign(
+                expectedAddress: $normalizedAddress,
+                message: (string) $validated['message'],
+                signature: (string) $validated['signature'],
+            );
+        } catch (BlockchainRelayerException $e) {
+            return response()->json([
+                'error' => [
+                    'code' => 'DEPENDENCY_UNAVAILABLE',
+                    'message' => $e->getMessage(),
+                ],
+            ], 503);
+        }
+
+        if (! ($verify['valid'] ?? false)) {
+            return response()->json([
+                'error' => [
+                    'code' => 'SIGNATURE_INVALID',
+                    'message' => 'Signer ownership signature failed cryptographic verification.',
+                ],
+            ], 422);
+        }
 
         $existingOwner = UserSigner::query()
-            ->where('chain_id', $validated['chain_id'])
+            ->where('chain_id', $chainId)
             ->where('signer_address', $normalizedAddress)
             ->first();
 
@@ -157,7 +217,7 @@ class AuthController extends Controller
 
         $signer = UserSigner::query()->updateOrCreate(
             [
-                'chain_id' => (int) $validated['chain_id'],
+                'chain_id' => $chainId,
                 'signer_address' => $normalizedAddress,
             ],
             [
@@ -177,5 +237,15 @@ class AuthController extends Controller
                 'verified_at' => $signer->verified_at?->toIso8601String(),
             ],
         ], 201);
+    }
+
+    private function buildSignerChallengeMessage(string $publicId, int $chainId, string $normalizedAddress): string
+    {
+        return sprintf(
+            'Blockchain Gacha Signer Link | user=%s | chain_id=%d | signer=%s',
+            $publicId,
+            $chainId,
+            $normalizedAddress,
+        );
     }
 }

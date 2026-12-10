@@ -38,6 +38,7 @@ Route::prefix('v1')->group(function (): void {
 
     Route::middleware('auth:sanctum')->group(function (): void {
         Route::get('/me', [AuthController::class, 'me']);
+        Route::get('/me/signers/challenge', [AuthController::class, 'signerChallenge']);
         Route::post('/me/signers', [AuthController::class, 'linkSigner']);
         Route::get('/wallet', [WalletController::class, 'show']);
         Route::post('/topups', [TopupController::class, 'store']);

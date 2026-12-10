@@ -9,7 +9,11 @@
 #define MQTT_HOST "192.168.1.10"
 #define MQTT_PORT 1883
 #define MQTT_QOS 1
+// Untuk MQTTS (TLS): ubah MQTT_USE_TLS menjadi true, MQTT_PORT menjadi 8883,
+// dan isi MQTT_CA_CERT dengan Root CA PEM broker Anda.
 #define MQTT_USE_TLS false
+#define MQTT_TLS_INSECURE false
+#define MQTT_CA_CERT ""
 #define MQTT_USERNAME "gacha_esp32_001"
 #define MQTT_PASSWORD "CHANGE_ME_MQTT_PASSWORD"
 

@@ -8,6 +8,7 @@ import {
   hashTypedData,
   http,
   keccak256,
+  recoverMessageAddress,
   recoverTypedDataAddress,
   stringToHex,
   toHex,
@@ -319,12 +320,20 @@ async function handleSyncDraw(input) {
   const abi = loadAbi();
   const { publicClient } = createClients(input, null);
 
-  const draw = await publicClient.readContract({
-    address: input.contractAddress,
-    abi,
-    functionName: "getDraw",
-    args: [input.pullId],
-  });
+  const [draw, minCancelDelay, latestBlock] = await Promise.all([
+    publicClient.readContract({
+      address: input.contractAddress,
+      abi,
+      functionName: "getDraw",
+      args: [input.pullId],
+    }),
+    publicClient.readContract({
+      address: input.contractAddress,
+      abi,
+      functionName: "minCancelDelay",
+    }),
+    publicClient.getBlock(),
+  ]);
 
   const statusCode = Number(draw.status);
   const statusMap = ["NONE", "PENDING", "FULFILLED", "CANCELLED"];
@@ -353,10 +362,106 @@ async function handleSyncDraw(input) {
     vrf_request_id: draw.vrfRequestId.toString(),
     config_version: Number(draw.configVersion),
     config_hash: draw.configHash,
+    requested_at: Number(draw.requestedAt),
+    min_cancel_delay: Number(minCancelDelay),
+    block_timestamp: Number(latestBlock.timestamp),
     random_word_hex: statusCode === 2 ? toHex(draw.randomWord, { size: 32 }) : null,
     prize_id: statusCode === 2 ? draw.prizeId : null,
     fulfillment_tx_hash: fulfillmentTxHash,
     fulfillment_block_number: fulfillmentBlockNumber,
+  };
+}
+
+async function handleCancelDraw(input) {
+  const abi = loadAbi();
+  const { publicClient, walletClient, account } = createClients(
+    input,
+    input.operatorPrivateKey,
+  );
+  if (!walletClient || !account) {
+    throw new Error("Missing operatorPrivateKey for cancel-draw.");
+  }
+
+  const draw = await publicClient.readContract({
+    address: input.contractAddress,
+    abi,
+    functionName: "getDraw",
+    args: [input.pullId],
+  });
+
+  const statusCode = Number(draw.status);
+  if (statusCode === 3) {
+    return {
+      already_cancelled: true,
+      draw_status: 3,
+      tx_hash: null,
+      block_number: null,
+      gas_used: null,
+      effective_gas_price: null,
+    };
+  }
+  if (statusCode !== 1) {
+    return {
+      already_cancelled: false,
+      draw_status: statusCode,
+      tx_hash: null,
+      block_number: null,
+      gas_used: null,
+      effective_gas_price: null,
+    };
+  }
+
+  const txHash = await walletClient.writeContract({
+    address: input.contractAddress,
+    abi,
+    functionName: "cancelPendingDraw",
+    args: [input.pullId, input.reasonHash],
+    account,
+  });
+
+  const receipt = await publicClient.waitForTransactionReceipt({ hash: txHash });
+
+  return {
+    already_cancelled: false,
+    draw_status: 3,
+    tx_hash: txHash,
+    block_number: Number(receipt.blockNumber),
+    gas_used: Number(receipt.gasUsed),
+    effective_gas_price: receipt.effectiveGasPrice?.toString() ?? null,
+  };
+}
+
+async function handleVerifyPersonalSign(input) {
+  let valid = false;
+  let recoveredAddress = null;
+  let recoveryError = null;
+  try {
+    recoveredAddress = await recoverMessageAddress({
+      message: String(input.message ?? ""),
+      signature: input.signature,
+    });
+    valid =
+      recoveredAddress.toLowerCase() === String(input.expectedAddress ?? "").toLowerCase();
+  } catch (err) {
+    valid = false;
+    recoveryError = err instanceof Error ? err.message : String(err);
+  }
+
+  return {
+    valid,
+    recovered_address: recoveredAddress,
+    recovery_error: recoveryError,
+  };
+}
+
+async function handleSignPersonal(input) {
+  const account = privateKeyToAccount(input.privateKey);
+  const signature = await account.signMessage({
+    message: String(input.message ?? ""),
+  });
+  return {
+    address: account.address,
+    signature,
   };
 }
 
@@ -376,6 +481,15 @@ switch (command) {
     break;
   case "sync-draw":
     result = await handleSyncDraw(input);
+    break;
+  case "cancel-draw":
+    result = await handleCancelDraw(input);
+    break;
+  case "verify-personal-sign":
+    result = await handleVerifyPersonalSign(input);
+    break;
+  case "sign-personal":
+    result = await handleSignPersonal(input);
     break;
   default:
     throw new Error(`Unknown relayer-cli command: ${command}`);

@@ -98,11 +98,11 @@ php vendor/bin/phpunit --testdox
 ```
 
 Output aktual (`PHP 8.4.27`, `PHPUnit 12.5.48`, `sqlite :memory:`):
-- **Total**: **OK (`19 tests`, `358 assertions`)**, durasi `16.149s`
-- `ApiDatabaseIntegration` (2 tests) — PASSED
-- `BlockchainRelayer` (3 tests) — PASSED
-- `Esp32MqttIntegration` (6 tests, termasuk `Real tcp mqtt broker qos1 roundtrip settles pull without mock` dan `Operator api and cli reconcile unknown job end to end`) — PASSED
-- `MidtransIntegration` (5 tests, termasuk `Concurrent inflight idempotency slot rejects second charge` dan cleanup slot `CREATING` setelah 503) — PASSED
+- **Total**: **OK (`21 tests`, `376 assertions`)**, durasi `23.049s`
+- `ApiDatabaseIntegration` (2 tests, termasuk verifikasi kepemilikan signer EIP-191 via `/api/v1/me/signers/challenge`) — PASSED
+- `BlockchainRelayer` (4 tests, termasuk penolakan signature attacker saat `linkSigner`, EIP-712 confirm, dan otomatisasi `cancelPendingDraw` + refund saat VRF timeout) — PASSED
+- `Esp32MqttIntegration` (7 tests, termasuk broker TCP Aedes QoS 1, rekonsiliasi operator API/CLI, dan atomic claim `PENDING -> PROCESSING` pada `outbox:dispatch-mqtt`) — PASSED
+- `MidtransIntegration` (5 tests, termasuk reservasi atomik `CREATING` terhadap race `Idempotency-Key` dan cleanup setelah 503) — PASSED
 - `PullApi` (1 test) — PASSED
 - `Example` (2 tests) — PASSED
 
@@ -175,4 +175,10 @@ Selain tes mock/unit, harness broker TCP Aedes (`iot/mqtt-e2e/qos1-broker-harnes
 1. **Governance Smart Contract (Timelock tanpa Multisig M-of-N)**: Kontrak menerapkan **role-based governance (`AccessControl`) dengan `GachaTimelockController`** (`minDelay = 300s`). Pada deployment Base Sepolia saat ini, parameter `governanceProposer` dan `governanceExecutor` menggunakan alamat EOA deployer (bukan kontrak multisig M-of-N).
 2. **Deduplikasi `dispense_id` ESP32**: [DispenseStateMachine.h](../iot/esp32_gacha/lib/DispenseStateMachine/DispenseStateMachine.h) menyimpan `last_dispense_id` serta ring-buffer riwayat persisten di NVS dengan kapasitas **32 `dispense_id` terminal terakhir** (`kHistoryCapacity = 32`).
 3. **Rekonsiliasi Operator**: Alur operator tersedia melalui [OperatorDispenseController.php](../backend/app/Http/Controllers/Api/V1/OperatorDispenseController.php) (`GET /api/v1/operator/dispense-jobs`, `POST /api/v1/operator/dispense-jobs/{dispense_id}/reconcile` dengan middleware `EnsureOperator`) dan perintah Artisan `dispense:reconcile`.
-4. **Perangkat Fisik & Antarmuka Pengguna**: Mesin Windows ini tidak memiliki `pio` (PlatformIO CLI), `mosquitto`, maupun board ESP32 fisik terhubung sehingga build biner ESP32 (`pio run`) dan uji aktuator/IR fisik belum dijalankan. Aplikasi frontend pengguna/admin belum termasuk dalam repository ini; mockup UI di naskah penelitian merupakan rancangan antarmuka, bukan aplikasi teruji.
+4. **Keamanan & Otomatisasi Tambahan**:
+   - Outbox worker (`outbox:dispatch-mqtt` & `outbox:process-chain`) mengklaim baris secara atomik (`PENDING -> PROCESSING`).
+   - Worker `chain:sync-draws` otomatis membatalkan permintaan VRF yang melewati batas `minCancelDelay` melalui `cancelPendingDraw()` dan memicu refund off-chain + pencatatan `RECORD_REFUND_ONCHAIN`.
+   - Penautan signer (`POST /api/v1/me/signers`) mensyaratkan challenge unik pengguna + tanda tangan kriptografis EIP-191.
+   - Firmware ESP32 mendukung transport TLS (`WiFiClientSecure` + `MQTT_CA_CERT` saat `MQTT_USE_TLS = true`).
+   - CI otomatis tersedia melalui `.github/workflows/ci.yml` (Hardhat test/typecheck, Laravel PHPUnit + broker TCP Aedes, serta PlatformIO build `pio run`).
+5. **Perangkat Fisik, Settlement Sandbox & Antarmuka Pengguna**: Host Windows ini belum memiliki `pio` (PlatformIO CLI) atau board ESP32 fisik terpasang sehingga build firmware lokal & uji aktuator/IR fisik belum dijalankan di host ini (build `pio run` dikonfigurasi di GitHub Actions CI). Transaksi live Midtrans Sandbox (`GCH-SBX-20261210191956-8b5b32`) sudah lolos `charge` dan `status` API (`201 pending`), sedangkan settlement akhir di simulator web Midtrans + aplikasi UI frontend (mockup naskah) tetap di luar cakupan eksekusi host lokal.

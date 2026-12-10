@@ -90,6 +90,49 @@ class ViemBlockchainRelayer implements BlockchainRelayer
     }
 
     /**
+     * @return array<string, mixed>
+     */
+    public function cancelPendingDraw(string $pullId, string $reasonHash): array
+    {
+        $operatorKey = trim((string) (config('services.blockchain.operator_private_key') ?: config('services.blockchain.relayer_private_key')));
+        if ($operatorKey === '') {
+            throw new BlockchainRelayerException('OPERATOR_PRIVATE_KEY / RELAYER_PRIVATE_KEY is not configured.');
+        }
+
+        return $this->invoke('cancel-draw', [
+            'rpcUrl' => $this->rpcUrl(),
+            'chainId' => $this->chainId(),
+            'contractAddress' => $this->contractAddress(),
+            'operatorPrivateKey' => $operatorKey,
+            'pullId' => $pullId,
+            'reasonHash' => $reasonHash,
+        ]);
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    public function verifyPersonalSign(string $expectedAddress, string $message, string $signature): array
+    {
+        return $this->invoke('verify-personal-sign', [
+            'expectedAddress' => $expectedAddress,
+            'message' => $message,
+            'signature' => $signature,
+        ]);
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    public function signPersonalMessage(string $privateKey, string $message): array
+    {
+        return $this->invoke('sign-personal', [
+            'privateKey' => $privateKey,
+            'message' => $message,
+        ]);
+    }
+
+    /**
      * @param  array<string, mixed>  $payload
      * @return array<string, mixed>
      */

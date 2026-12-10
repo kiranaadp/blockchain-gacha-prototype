@@ -13,6 +13,18 @@
 #define MQTT_QOS 1
 #endif
 
+#ifndef MQTT_USE_TLS
+#define MQTT_USE_TLS false
+#endif
+
+#ifndef MQTT_TLS_INSECURE
+#define MQTT_TLS_INSECURE false
+#endif
+
+#if MQTT_USE_TLS
+#include <WiFiClientSecure.h>
+#endif
+
 #include "DispenseStateMachine.h"
 
 using gacha::CommandDecision;
@@ -77,7 +89,11 @@ private:
     Preferences prefs_;
 };
 
+#if MQTT_USE_TLS
+WiFiClientSecure wifiClient;
+#else
 WiFiClient wifiClient;
+#endif
 // 256dpi/MQTT supports QoS 1 on publish(), subscribe(), and setWill() (PUBACK delivery).
 MQTTClient mqttClient(1024);
 NvsStateStorage nvsStorage;
@@ -262,6 +278,17 @@ void setup() {
         // Power/network lost while ACTUATING -> hold in UNKNOWN until operator reconciles.
         pendingUnknownPublish = true;
     }
+
+#if MQTT_USE_TLS
+#ifdef MQTT_CA_CERT
+    if (MQTT_CA_CERT[0] != '\0') {
+        wifiClient.setCACert(MQTT_CA_CERT);
+    }
+#endif
+#if MQTT_TLS_INSECURE
+    wifiClient.setInsecure();
+#endif
+#endif
 
     mqttClient.begin(MQTT_HOST, MQTT_PORT, wifiClient);
     mqttClient.onMessage(onMqttMessage);

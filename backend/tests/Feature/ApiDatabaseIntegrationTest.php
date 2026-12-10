@@ -34,13 +34,24 @@ class ApiDatabaseIntegrationTest extends TestCase
         $token = $registerRes->json('data.token');
         $this->assertNotEmpty($token);
 
+        $signerKey = '0x59c6995e998f97a5a0044966f0945389dc9e86dae88c7a8412f4603b6b78690d';
+        $signerAddr = '0x70997970C51812dc3A010C7d01b50e0d17dc79C8';
+        $challengeRes = $this->withToken($token)
+            ->getJson("/api/v1/me/signers/challenge?chain_id=84532&signer_address={$signerAddr}")
+            ->assertOk();
+        $challengeMsg = (string) $challengeRes->json('data.message');
+        $challengeSig = (string) app(\App\Services\ViemBlockchainRelayer::class)
+            ->signPersonalMessage($signerKey, $challengeMsg)['signature'];
+
         $this->withToken($token)
             ->postJson('/api/v1/me/signers', [
                 'chain_id' => 84532,
-                'signer_address' => '0x34029B4540fc2b4Ad7cD908e2c5dd899e3922fAE',
+                'signer_address' => $signerAddr,
+                'message' => $challengeMsg,
+                'signature' => $challengeSig,
             ])
             ->assertStatus(201)
-            ->assertJsonPath('data.signer_address', '0x34029b4540fc2b4ad7cd908e2c5dd899e3922fae');
+            ->assertJsonPath('data.signer_address', strtolower($signerAddr));
 
         $this->withToken($token)
             ->getJson('/api/v1/me')

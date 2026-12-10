@@ -66,6 +66,8 @@ return [
         'relayer_private_key' => env('RELAYER_PRIVATE_KEY', ''),
         'backend_signer_key' => env('BACKEND_SIGNER_KEY', ''),
         'refund_attestor_key' => env('REFUND_ATTESTOR_KEY', ''),
+        'operator_private_key' => env('OPERATOR_PRIVATE_KEY', env('RELAYER_PRIVATE_KEY', '')),
+        'vrf_timeout_seconds' => (int) env('VRF_TIMEOUT_SECONDS', 300),
         'node_binary' => env('NODE_BINARY', 'node'),
         'relayer_script' => env('BLOCKCHAIN_RELAYER_SCRIPT', base_path('../contracts/scripts/relayer-cli.mjs')),
         'timeout_seconds' => (int) env('BLOCKCHAIN_RELAYER_TIMEOUT_SECONDS', 60),

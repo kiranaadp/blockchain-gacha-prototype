@@ -29,10 +29,11 @@ class BlockchainOutboxService
      */
     public function processPendingMessages(int $limit = 25): array
     {
+        $now = now();
         $messages = OutboxMessage::query()
             ->where('status', 'PENDING')
             ->whereIn('event_type', ['SUBMIT_DRAW_ONCHAIN', 'RECORD_REFUND_ONCHAIN'])
-            ->where('available_at', '<=', now())
+            ->where('available_at', '<=', $now)
             ->orderBy('id')
             ->limit($limit)
             ->get();
@@ -41,6 +42,20 @@ class BlockchainOutboxService
         $failed = 0;
 
         foreach ($messages as $message) {
+            // Atomic claim prevents concurrent relayer workers from submitting duplicate txs.
+            $claimed = OutboxMessage::query()
+                ->whereKey($message->getKey())
+                ->where('status', 'PENDING')
+                ->where('available_at', '<=', $now)
+                ->update([
+                    'status' => 'PROCESSING',
+                    'attempt_count' => $message->attempt_count + 1,
+                ]);
+
+            if ($claimed !== 1) {
+                continue;
+            }
+
             try {
                 if ($message->event_type === 'SUBMIT_DRAW_ONCHAIN') {
                     $this->handleSubmitDraw($message);
@@ -48,22 +63,21 @@ class BlockchainOutboxService
                     $this->handleRecordRefund($message);
                 }
 
-                $message->forceFill([
+                OutboxMessage::query()->whereKey($message->getKey())->update([
                     'status' => 'PROCESSED',
                     'processed_at' => now(),
-                    'attempt_count' => $message->attempt_count + 1,
                     'last_error' => null,
-                ])->save();
+                ]);
                 $processed++;
             } catch (Throwable $e) {
                 $attempts = $message->attempt_count + 1;
                 $backoffSeconds = min(300, 15 * $attempts);
 
-                $message->forceFill([
-                    'attempt_count' => $attempts,
+                OutboxMessage::query()->whereKey($message->getKey())->update([
+                    'status' => 'PENDING',
                     'last_error' => $e->getMessage(),
                     'available_at' => now()->addSeconds($backoffSeconds),
-                ])->save();
+                ]);
                 $failed++;
             }
         }
@@ -95,6 +109,42 @@ class BlockchainOutboxService
                 $record->request_block_number,
             );
             $onchainStatus = strtoupper((string) ($sync['draw_status'] ?? 'PENDING'));
+            $cancelReasonCode = 'VRF_CANCELLED_ONCHAIN';
+
+            // Auto-cancel timed-out VRF requests once on-chain minCancelDelay + configured timeout elapses.
+            if ($onchainStatus === 'PENDING') {
+                $requestedAt = (int) ($sync['requested_at'] ?? 0);
+                $minCancelDelay = (int) ($sync['min_cancel_delay'] ?? 0);
+                $blockTimestamp = (int) ($sync['block_timestamp'] ?? 0);
+                $configuredTimeout = max(0, (int) config('services.blockchain.vrf_timeout_seconds', 300));
+                $effectiveTimeout = max($minCancelDelay, $configuredTimeout);
+
+                if ($requestedAt > 0 && $blockTimestamp >= ($requestedAt + $effectiveTimeout)) {
+                    $cancelReasonCode = 'VRF_TIMEOUT';
+                    $reasonHash = '0x'.hash('sha256', $cancelReasonCode);
+                    $cancelRes = $this->relayer->cancelPendingDraw($record->pull_id, $reasonHash);
+                    if ((int) ($cancelRes['draw_status'] ?? 0) === 3) {
+                        if (! empty($cancelRes['tx_hash'])) {
+                            ChainTransaction::query()->firstOrCreate(
+                                [
+                                    'chain_id' => (int) config('services.blockchain.chain_id', 84532),
+                                    'tx_hash' => (string) $cancelRes['tx_hash'],
+                                ],
+                                [
+                                    'purpose' => 'CANCEL_DRAW',
+                                    'pull_id' => $record->pull_id,
+                                    'contract_address' => strtolower((string) config('services.blockchain.contract_address', '')),
+                                    'tx_status' => 'CONFIRMED',
+                                    'gas_used' => $cancelRes['gas_used'] ?? null,
+                                    'effective_gas_price' => isset($cancelRes['effective_gas_price']) ? (string) $cancelRes['effective_gas_price'] : null,
+                                    'block_number' => $cancelRes['block_number'] ?? null,
+                                ],
+                            );
+                        }
+                        $onchainStatus = 'CANCELLED';
+                    }
+                }
+            }
 
             if ($onchainStatus === 'FULFILLED') {
                 DB::transaction(function () use ($record, $sync): void {
@@ -157,7 +207,7 @@ class BlockchainOutboxService
                 });
                 $fulfilled++;
             } elseif ($onchainStatus === 'CANCELLED') {
-                DB::transaction(function () use ($record): void {
+                DB::transaction(function () use ($record, $cancelReasonCode): void {
                     /** @var DrawRecord $lockedRecord */
                     $lockedRecord = DrawRecord::query()
                         ->whereKey($record->getKey())
@@ -183,7 +233,7 @@ class BlockchainOutboxService
                         idempotencyKey: "pull_refund:{$pull->pull_id}",
                     );
 
-                    $reasonCode = 'VRF_CANCELLED_ONCHAIN';
+                    $reasonCode = $cancelReasonCode;
                     $reasonHash = '0x'.hash('sha256', $reasonCode);
                     $ledgerEntryHash = '0x'.hash('sha256', implode('|', [
                         (string) $ledgerEntry->id,

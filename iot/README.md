@@ -37,7 +37,8 @@ node qos1-broker-harness.mjs --self-test
 
 Integrasi penuh bersama database & state machine Laravel juga dijalankan otomatis melalui `Esp32MqttIntegrationTest::test_real_tcp_mqtt_broker_qos1_roundtrip_settles_pull_without_mock` (`php vendor/bin/phpunit --testdox` di `backend/`).
 
-## Build Firmware ESP32 (PlatformIO)
+## Build Firmware ESP32 & Dukungan TLS (`PlatformIO`)
 
 1. Salin `iot/esp32_gacha/include/config.example.h` menjadi `iot/esp32_gacha/include/config.h` dan isi kredensial Wi-Fi + MQTT.
-2. Jalankan `pio run` di `iot/esp32_gacha/`.
+2. Untuk mengaktifkan **MQTTS (TLS)** di produksi, atur `#define MQTT_USE_TLS true`, `#define MQTT_PORT 8883`, dan isi `#define MQTT_CA_CERT` dengan Root CA PEM broker (`WiFiClientSecure::setCACert`).
+3. Jalankan `pio run` di `iot/esp32_gacha/` (juga dijalankan otomatis di GitHub Actions CI workflow `.github/workflows/ci.yml`).

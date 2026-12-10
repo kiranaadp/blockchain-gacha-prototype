@@ -34,4 +34,18 @@ interface BlockchainRelayer
      * @return array<string, mixed>
      */
     public function syncDraw(string $pullId, ?int $fromBlock = null): array;
+
+    /**
+     * Cancel a timed-out PENDING VRF draw on-chain via cancelPendingDraw().
+     *
+     * @return array<string, mixed>
+     */
+    public function cancelPendingDraw(string $pullId, string $reasonHash): array;
+
+    /**
+     * Verify an EIP-191 personal_sign ownership signature for signer linking.
+     *
+     * @return array<string, mixed>
+     */
+    public function verifyPersonalSign(string $expectedAddress, string $message, string $signature): array;
 }

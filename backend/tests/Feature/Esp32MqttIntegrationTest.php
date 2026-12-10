@@ -503,4 +503,43 @@ class Esp32MqttIntegrationTest extends TestCase
         $this->assertSame('gacha/GACHA-001/cmd/reconcile', $this->publishedMqtt[1]['topic']);
         $this->assertSame('DISPENSED', $this->publishedMqtt[1]['payload']['resolution']);
     }
+
+    public function test_mqtt_outbox_atomic_claim_skips_already_processing_messages(): void
+    {
+        $ctx1 = $this->seedReservedPullAndDispenseJob('atomic-claim-1');
+        $ctx2 = $this->seedReservedPullAndDispenseJob('atomic-claim-2');
+
+        OutboxMessage::query()->create([
+            'deduplication_key' => "dispatch:{$ctx1['job']->dispense_id}",
+            'aggregate_type' => 'DISPENSE',
+            'aggregate_id' => $ctx1['job']->dispense_id,
+            'event_type' => 'DISPATCH_DISPENSE',
+            'payload' => ['dispense_id' => $ctx1['job']->dispense_id],
+            'status' => 'PROCESSING', // Already claimed by a concurrent worker
+            'available_at' => now()->subSecond(),
+        ]);
+
+        OutboxMessage::query()->create([
+            'deduplication_key' => "dispatch:{$ctx2['job']->dispense_id}",
+            'aggregate_type' => 'DISPENSE',
+            'aggregate_id' => $ctx2['job']->dispense_id,
+            'event_type' => 'DISPATCH_DISPENSE',
+            'payload' => ['dispense_id' => $ctx2['job']->dispense_id],
+            'status' => 'PENDING',
+            'available_at' => now()->subSecond(),
+        ]);
+
+        $this->artisan('outbox:dispatch-mqtt')->assertExitCode(0);
+
+        $this->assertCount(1, $this->publishedMqtt);
+        $this->assertSame($ctx2['job']->dispense_id, $this->publishedMqtt[0]['payload']['dispense_id']);
+        $this->assertDatabaseHas('outbox_messages', [
+            'deduplication_key' => "dispatch:{$ctx1['job']->dispense_id}",
+            'status' => 'PROCESSING',
+        ]);
+        $this->assertDatabaseHas('outbox_messages', [
+            'deduplication_key' => "dispatch:{$ctx2['job']->dispense_id}",
+            'status' => 'PROCESSED',
+        ]);
+    }
 }

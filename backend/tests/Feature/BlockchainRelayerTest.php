@@ -103,9 +103,30 @@ class BlockchainRelayerTest extends TestCase
         $user = User::query()->where('email', 'crypto@example.com')->firstOrFail();
         Wallet::query()->where('user_id', $user->id)->update(['available_balance' => 30000]);
 
+        /** @var ViemBlockchainRelayer $relayer */
+        $relayer = app(ViemBlockchainRelayer::class);
+
+        $challenge = (string) $this->withToken($token)
+            ->getJson("/api/v1/me/signers/challenge?chain_id=84532&signer_address={$playerAddr}")
+            ->assertOk()
+            ->json('data.message');
+
+        // Reject signature from attacker when linking playerAddr
+        $wrongSig = (string) $relayer->signPersonalMessage($attackerKey, $challenge)['signature'];
         $this->withToken($token)->postJson('/api/v1/me/signers', [
             'chain_id' => 84532,
             'signer_address' => $playerAddr,
+            'message' => $challenge,
+            'signature' => $wrongSig,
+        ])->assertStatus(422)->assertJsonPath('error.code', 'SIGNATURE_INVALID');
+
+        // Valid EIP-191 ownership signature succeeds
+        $linkSig = (string) $relayer->signPersonalMessage($playerKey, $challenge)['signature'];
+        $this->withToken($token)->postJson('/api/v1/me/signers', [
+            'chain_id' => 84532,
+            'signer_address' => $playerAddr,
+            'message' => $challenge,
+            'signature' => $linkSig,
         ])->assertStatus(201);
 
         $sessionRes = $this->withHeader('X-Device-Auth', 'dev-device-secret-gacha-001')
@@ -124,8 +145,6 @@ class BlockchainRelayerTest extends TestCase
         $pullId = (string) $prep->json('data.pull_id');
         $message = $prep->json('data.typed_data.message');
 
-        /** @var ViemBlockchainRelayer $relayer */
-        $relayer = app(ViemBlockchainRelayer::class);
         Config::set('services.blockchain.backend_signer_key', $backendKey);
 
         // 1. Malformed all-zero ECDSA signature -> 422 SIGNATURE_INVALID
@@ -302,6 +321,16 @@ class BlockchainRelayerTest extends TestCase
                     'fulfillment_block_number' => 70000108,
                 ];
             }
+
+            public function cancelPendingDraw(string $pullId, string $reasonHash): array
+            {
+                return [];
+            }
+
+            public function verifyPersonalSign(string $expectedAddress, string $message, string $signature): array
+            {
+                return ['valid' => true, 'recovered_address' => $expectedAddress];
+            }
         });
 
         // 1. First run fails transiently -> stays PENDING with attempt_count=1 and backoff
@@ -380,5 +409,144 @@ class BlockchainRelayerTest extends TestCase
             'pull_id' => $pullId,
             'status' => 'REFUNDED',
         ]);
+    }
+
+    public function test_sync_draws_auto_cancels_timed_out_vrf_and_queues_refund(): void
+    {
+        $machine = Machine::query()->where('machine_code', 'GACHA-001')->firstOrFail();
+        $user = User::query()->create([
+            'public_id' => '44444444-4444-4444-8444-444444444444',
+            'name' => 'VRF Timeout Tester',
+            'email' => 'vrf-timeout@example.com',
+            'password' => 'secret1234',
+            'status' => 'ACTIVE',
+        ]);
+        $wallet = Wallet::query()->create([
+            'user_id' => $user->id,
+            'currency' => 'IDR',
+            'available_balance' => 50000,
+            'reserved_balance' => 0,
+            'version' => 0,
+        ]);
+
+        $nonce = '0x'.hash('sha256', 'timeout-nonce-1');
+        $session = MachineSession::query()->create([
+            'machine_id' => $machine->id,
+            'nonce' => $nonce,
+            'nonce_hash' => hash('sha256', $nonce),
+            'status' => 'CLAIMED',
+            'expires_at' => now()->addMinutes(5),
+            'claimed_by_user_id' => $user->id,
+        ]);
+
+        $pullId = '0x'.hash('sha256', 'timeout-pull-1');
+        app(WalletLedgerService::class)->reserveForPull($wallet->id, 10000, $pullId, "pull_reserve:{$pullId}");
+
+        Pull::query()->create([
+            'pull_id' => $pullId,
+            'client_request_id' => 'req-timeout-1',
+            'user_id' => $user->id,
+            'wallet_id' => $wallet->id,
+            'machine_id' => $machine->id,
+            'machine_session_id' => $session->id,
+            'machine_nonce' => $nonce,
+            'machine_nonce_hash' => hash('sha256', $nonce),
+            'config_version' => 1,
+            'price_idr' => 10000,
+            'player_address' => '0x70997970c51812dc3a010c7d01b50e0d17dc79c8',
+            'status' => 'VRF_PENDING',
+            'request_deadline' => now()->addMinutes(10),
+        ]);
+
+        DrawRecord::query()->create([
+            'pull_id' => $pullId,
+            'chain_id' => 84532,
+            'contract_address' => '0x9d4b4ccfa2ba944a3291dc2e810ae366a069b281',
+            'vrf_request_id' => '112233445566778899',
+            'config_version' => 1,
+            'config_hash' => '0xf3d365b833a29a26289b98e22723722b4d8c3e65524ff7542d59bf',
+            'request_tx_hash' => '0x'.hash('sha256', 'req-timeout-tx'),
+            'request_block_number' => 70000200,
+            'draw_status' => 'PENDING',
+        ]);
+
+        $state = new class {
+            public array $cancelled = [];
+        };
+
+        $this->app->instance(BlockchainRelayer::class, new class($state) implements BlockchainRelayer {
+            public function __construct(private object $state) {}
+
+            public function signAuthorization(array $auth, ?string $playerSignature = null, bool $signAsBackend = false): array
+            {
+                return [];
+            }
+
+            public function submitDraw(array $auth, string $playerSignature, string $backendSignature): array
+            {
+                return [];
+            }
+
+            public function recordRefund(string $pullId, int $amountIdr, string $ledgerEntryHash, string $reasonHash): array
+            {
+                return [];
+            }
+
+            public function syncDraw(string $pullId, ?int $fromBlock = null): array
+            {
+                return [
+                    'draw_status' => 'PENDING',
+                    'requested_at' => 1700000000,
+                    'min_cancel_delay' => 300,
+                    'block_timestamp' => 1700000350, // > requested_at + 300
+                ];
+            }
+
+            public function cancelPendingDraw(string $pullId, string $reasonHash): array
+            {
+                $this->state->cancelled[] = ['pullId' => $pullId, 'reasonHash' => $reasonHash];
+
+                return [
+                    'already_cancelled' => false,
+                    'draw_status' => 3,
+                    'tx_hash' => '0x'.hash('sha256', 'tx-cancel-vrf-timeout'),
+                    'block_number' => 70000250,
+                    'gas_used' => 65000,
+                    'effective_gas_price' => '6000000',
+                ];
+            }
+
+            public function verifyPersonalSign(string $expectedAddress, string $message, string $signature): array
+            {
+                return ['valid' => true];
+            }
+        });
+
+        $this->artisan('chain:sync-draws')->assertExitCode(0);
+
+        $this->assertCount(1, $state->cancelled);
+        $this->assertDatabaseHas('chain_transactions', [
+            'purpose' => 'CANCEL_DRAW',
+            'pull_id' => $pullId,
+            'tx_status' => 'CONFIRMED',
+        ]);
+        $this->assertDatabaseHas('draw_records', [
+            'pull_id' => $pullId,
+            'draw_status' => 'CANCELLED',
+        ]);
+        $this->assertDatabaseHas('refunds', [
+            'pull_id' => $pullId,
+            'reason_code' => 'VRF_TIMEOUT',
+            'status' => 'PENDING_AUDIT',
+        ]);
+        $this->assertDatabaseHas('outbox_messages', [
+            'deduplication_key' => "record_refund:{$pullId}",
+            'event_type' => 'RECORD_REFUND_ONCHAIN',
+            'status' => 'PENDING',
+        ]);
+
+        $wallet->refresh();
+        $this->assertSame(50000, $wallet->available_balance);
+        $this->assertSame(0, $wallet->reserved_balance);
     }
 }
