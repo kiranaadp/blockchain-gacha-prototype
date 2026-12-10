@@ -59,4 +59,16 @@ return [
         'qos' => (int) env('MQTT_QOS', 1),
     ],
 
+    'blockchain' => [
+        'rpc_url' => env('RPC_URL', 'https://sepolia.base.org'),
+        'chain_id' => (int) env('CHAIN_ID', 84532),
+        'contract_address' => env('GACHA_CONTRACT_ADDRESS', ''),
+        'relayer_private_key' => env('RELAYER_PRIVATE_KEY', ''),
+        'backend_signer_key' => env('BACKEND_SIGNER_KEY', ''),
+        'refund_attestor_key' => env('REFUND_ATTESTOR_KEY', ''),
+        'node_binary' => env('NODE_BINARY', 'node'),
+        'relayer_script' => env('BLOCKCHAIN_RELAYER_SCRIPT', base_path('../contracts/scripts/relayer-cli.mjs')),
+        'timeout_seconds' => (int) env('BLOCKCHAIN_RELAYER_TIMEOUT_SECONDS', 60),
+    ],
+
 ];

@@ -2,6 +2,8 @@
 
 namespace App\Http\Controllers\Api\V1;
 
+use App\Contracts\BlockchainRelayer;
+use App\Exceptions\BlockchainRelayerException;
 use App\Exceptions\InsufficientBalanceException;
 use App\Http\Controllers\Controller;
 use App\Models\GachaConfig;
@@ -21,6 +23,7 @@ class PullController extends Controller
 {
     public function __construct(
         private readonly WalletLedgerService $walletLedger,
+        private readonly BlockchainRelayer $relayer,
     ) {}
 
     public function prepare(Request $request): JsonResponse
@@ -44,8 +47,8 @@ class PullController extends Controller
 
         /** @var User $user */
         $user = $request->user();
-        $chainId = (int) config('services.blockchain.chain_id', env('CHAIN_ID', 84532));
-        $contractAddress = (string) env('GACHA_CONTRACT_ADDRESS', '');
+        $chainId = (int) config('services.blockchain.chain_id', 84532);
+        $contractAddress = (string) config('services.blockchain.contract_address', '');
 
         $playerAddress = isset($validated['player_address'])
             ? strtolower($validated['player_address'])
@@ -203,7 +206,7 @@ class PullController extends Controller
             'player_signature' => ['required', 'string', 'regex:/^0x[0-9a-fA-F]{130}$/'],
         ]);
 
-        $pull = Pull::query()->where('pull_id', $pullId)->first();
+        $pull = Pull::query()->with('machine')->where('pull_id', $pullId)->first();
         if (! $pull) {
             return response()->json([
                 'error' => [
@@ -222,8 +225,60 @@ class PullController extends Controller
             ], 403);
         }
 
+        if ($pull->status !== 'PREPARED') {
+            return response()->json([
+                'error' => [
+                    'code' => 'IDEMPOTENCY_CONFLICT',
+                    'message' => "Pull is already in status {$pull->status}.",
+                ],
+            ], 409);
+        }
+
+        if ($pull->request_deadline->isPast()) {
+            return response()->json([
+                'error' => [
+                    'code' => 'NONCE_USED_OR_EXPIRED',
+                    'message' => 'Pull authorization deadline expired.',
+                ],
+            ], 409);
+        }
+
+        $auth = [
+            'pullId' => $pull->pull_id,
+            'player' => $pull->player_address,
+            'machineId' => $pull->machine->machine_code,
+            'machineNonce' => $pull->machine_nonce,
+            'configVersion' => $pull->config_version,
+            'priceIdr' => $pull->price_idr,
+            'deadline' => $pull->request_deadline->getTimestamp(),
+        ];
+
         try {
-            $updated = DB::transaction(function () use ($pull, $validated): array {
+            $signResult = $this->relayer->signAuthorization(
+                auth: $auth,
+                playerSignature: $validated['player_signature'],
+                signAsBackend: true,
+            );
+        } catch (BlockchainRelayerException $e) {
+            return response()->json([
+                'error' => [
+                    'code' => 'DEPENDENCY_UNAVAILABLE',
+                    'message' => $e->getMessage(),
+                ],
+            ], 503);
+        }
+
+        if (($signResult['player_signature_valid'] ?? false) !== true) {
+            return response()->json([
+                'error' => [
+                    'code' => 'SIGNATURE_INVALID',
+                    'message' => 'EIP-712 player signature is invalid.',
+                ],
+            ], 422);
+        }
+
+        try {
+            $updated = DB::transaction(function () use ($pull, $validated, $signResult): array {
                 /** @var Pull $lockedPull */
                 $lockedPull = Pull::query()
                     ->whereKey($pull->getKey())
@@ -247,6 +302,8 @@ class PullController extends Controller
 
                 $lockedPull->forceFill([
                     'player_signature' => $validated['player_signature'],
+                    'backend_signature' => $signResult['backend_signature'] ?? null,
+                    'typed_data_hash' => $signResult['typed_data_hash'] ?? null,
                     'status' => 'RESERVED',
                     'reserved_at' => now(),
                 ])->save();
@@ -304,6 +361,7 @@ class PullController extends Controller
                 'pull_id' => $confirmedPull->pull_id,
                 'status' => $confirmedPull->status,
                 'price_idr' => $confirmedPull->price_idr,
+                'typed_data_hash' => $confirmedPull->typed_data_hash,
                 'reserved_at' => $confirmedPull->reserved_at?->toIso8601String(),
             ],
         ], 202);
@@ -389,6 +447,25 @@ class PullController extends Controller
         string $contractAddress,
     ): array {
         $deadline = $pull->request_deadline->getTimestamp();
+        $auth = [
+            'pullId' => $pull->pull_id,
+            'player' => $pull->player_address,
+            'machineId' => $machineCode,
+            'machineNonce' => $pull->machine_nonce,
+            'configVersion' => $pull->config_version,
+            'priceIdr' => $pull->price_idr,
+            'deadline' => $deadline,
+        ];
+
+        $machineIdBytes32 = $machineCode;
+        if ($contractAddress !== '') {
+            try {
+                $signPreview = $this->relayer->signAuthorization($auth, null, false);
+                $machineIdBytes32 = (string) ($signPreview['machine_id_bytes32'] ?? $machineCode);
+            } catch (BlockchainRelayerException) {
+                // Fallback if node bridge is unavailable during prepare
+            }
+        }
 
         return [
             'pull_id' => $pull->pull_id,
@@ -417,7 +494,7 @@ class PullController extends Controller
                 'message' => [
                     'pullId' => $pull->pull_id,
                     'player' => $pull->player_address,
-                    'machineId' => $machineCode,
+                    'machineId' => $machineIdBytes32,
                     'machineNonce' => $pull->machine_nonce,
                     'configVersion' => $pull->config_version,
                     'priceIdr' => $pull->price_idr,
