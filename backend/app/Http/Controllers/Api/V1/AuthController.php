@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Api\V1;
 use App\Contracts\BlockchainRelayer;
 use App\Exceptions\BlockchainRelayerException;
 use App\Http\Controllers\Controller;
+use App\Models\SignerChallenge;
 use App\Models\User;
 use App\Models\UserSigner;
 use App\Models\Wallet;
@@ -141,12 +142,32 @@ class AuthController extends Controller
         $user = $request->user();
         $normalizedAddress = strtolower($validated['signer_address']);
         $chainId = (int) $validated['chain_id'];
+        $nonce = '0x'.bin2hex(random_bytes(16));
+        $expiresAt = now()->addMinutes(5);
+        $message = $this->buildSignerChallengeMessage(
+            $user->public_id,
+            $chainId,
+            $normalizedAddress,
+            $nonce,
+            $expiresAt->toIso8601String(),
+        );
+
+        SignerChallenge::query()->create([
+            'user_id' => $user->id,
+            'chain_id' => $chainId,
+            'signer_address' => $normalizedAddress,
+            'nonce' => $nonce,
+            'message' => $message,
+            'expires_at' => $expiresAt,
+        ]);
 
         return response()->json([
             'data' => [
                 'chain_id' => $chainId,
                 'signer_address' => $normalizedAddress,
-                'message' => $this->buildSignerChallengeMessage($user->public_id, $chainId, $normalizedAddress),
+                'nonce' => $nonce,
+                'expires_at' => $expiresAt->toIso8601String(),
+                'message' => $message,
             ],
         ]);
     }
@@ -166,13 +187,39 @@ class AuthController extends Controller
         $user = $request->user();
         $chainId = (int) $validated['chain_id'];
         $normalizedAddress = strtolower($validated['signer_address']);
-        $expectedChallenge = $this->buildSignerChallengeMessage($user->public_id, $chainId, $normalizedAddress);
+        $providedMessage = trim((string) $validated['message']);
 
-        if (trim((string) $validated['message']) !== $expectedChallenge) {
+        $challenge = SignerChallenge::query()
+            ->where('user_id', $user->id)
+            ->where('chain_id', $chainId)
+            ->where('signer_address', $normalizedAddress)
+            ->where('message', $providedMessage)
+            ->orderByDesc('id')
+            ->first();
+
+        if ($challenge === null) {
             return response()->json([
                 'error' => [
-                    'code' => 'VALIDATION_ERROR',
-                    'message' => 'Signer challenge message does not match authenticated user, chain, and signer address.',
+                    'code' => 'CHALLENGE_INVALID',
+                    'message' => 'Signer challenge not found for this user, chain, and signer address.',
+                ],
+            ], 422);
+        }
+
+        if ($challenge->consumed_at !== null) {
+            return response()->json([
+                'error' => [
+                    'code' => 'CHALLENGE_REPLAYED',
+                    'message' => 'Signer challenge has already been used. Request a new challenge.',
+                ],
+            ], 422);
+        }
+
+        if ($challenge->expires_at->isPast()) {
+            return response()->json([
+                'error' => [
+                    'code' => 'CHALLENGE_EXPIRED',
+                    'message' => 'Signer challenge has expired. Request a new challenge.',
                 ],
             ], 422);
         }
@@ -180,7 +227,7 @@ class AuthController extends Controller
         try {
             $verify = $relayer->verifyPersonalSign(
                 expectedAddress: $normalizedAddress,
-                message: (string) $validated['message'],
+                message: $providedMessage,
                 signature: (string) $validated['signature'],
             );
         } catch (BlockchainRelayerException $e) {
@@ -215,18 +262,50 @@ class AuthController extends Controller
             ], 409);
         }
 
-        $signer = UserSigner::query()->updateOrCreate(
-            [
-                'chain_id' => $chainId,
-                'signer_address' => $normalizedAddress,
-            ],
-            [
-                'user_id' => $user->id,
-                'auth_method' => $validated['auth_method'] ?? 'TEST_EOA',
-                'is_primary' => $validated['is_primary'] ?? true,
-                'verified_at' => now(),
-            ],
-        );
+        /** @var array{consumed: bool, signer: ?UserSigner} $outcome */
+        $outcome = DB::transaction(function () use (
+            $challenge,
+            $user,
+            $chainId,
+            $normalizedAddress,
+            $validated,
+        ): array {
+            $updated = SignerChallenge::query()
+                ->whereKey($challenge->id)
+                ->whereNull('consumed_at')
+                ->where('expires_at', '>', now())
+                ->update(['consumed_at' => now()]);
+
+            if ($updated !== 1) {
+                return ['consumed' => false, 'signer' => null];
+            }
+
+            $signer = UserSigner::query()->updateOrCreate(
+                [
+                    'chain_id' => $chainId,
+                    'signer_address' => $normalizedAddress,
+                ],
+                [
+                    'user_id' => $user->id,
+                    'auth_method' => $validated['auth_method'] ?? 'TEST_EOA',
+                    'is_primary' => $validated['is_primary'] ?? true,
+                    'verified_at' => now(),
+                ],
+            );
+
+            return ['consumed' => true, 'signer' => $signer];
+        });
+
+        if (! $outcome['consumed'] || $outcome['signer'] === null) {
+            return response()->json([
+                'error' => [
+                    'code' => 'CHALLENGE_REPLAYED',
+                    'message' => 'Signer challenge was already consumed or expired concurrently.',
+                ],
+            ], 422);
+        }
+
+        $signer = $outcome['signer'];
 
         return response()->json([
             'data' => [
@@ -239,13 +318,20 @@ class AuthController extends Controller
         ], 201);
     }
 
-    private function buildSignerChallengeMessage(string $publicId, int $chainId, string $normalizedAddress): string
-    {
+    private function buildSignerChallengeMessage(
+        string $publicId,
+        int $chainId,
+        string $normalizedAddress,
+        string $nonce,
+        string $expiresAtIso,
+    ): string {
         return sprintf(
-            'Blockchain Gacha Signer Link | user=%s | chain_id=%d | signer=%s',
+            "Blockchain Gacha Signer Link\nuser=%s\nchain_id=%d\nsigner=%s\nnonce=%s\nexpires_at=%s",
             $publicId,
             $chainId,
             $normalizedAddress,
+            $nonce,
+            $expiresAtIso,
         );
     }
 }

@@ -23,10 +23,10 @@ Layanan backend Laravel 13 (`PHP ^8.3`, Laravel Sanctum, `php-mqtt/client`) untu
 | `GET` | `/api/v1/pulls/{pull_id}/audit` | Publik | Data audit publik pull (EIP-712, VRF, config hash, status) |
 | `POST` | `/api/v1/webhooks/midtrans` | Signature SHA-512 | Webhook settlement/expire/cancel Midtrans Sandbox |
 | `GET` | `/api/v1/me` | Sanctum | Profil pengguna |
-| `GET` | `/api/v1/me/signers/challenge` | Sanctum | Ambil pesan challenge EIP-191 untuk proof-of-possession signer |
-| `POST` | `/api/v1/me/signers` | Sanctum | Tautkan alamat EVM signer setelah verifikasi signature EIP-191 |
+| `GET` | `/api/v1/me/signers/challenge` | Sanctum | Terbitkan challenge acak (`nonce` + `expires_at` 5 menit, single-use) untuk signer linking |
+| `POST` | `/api/v1/me/signers` | Sanctum | Tautkan alamat EVM signer setelah verifikasi signature EIP-191 & konsumsi challenge |
 | `GET` | `/api/v1/wallet` | Sanctum | Saldo wallet & riwayat mutasi ledger |
-| `POST` / `GET` | `/api/v1/topups`, `/api/v1/topups/{order_id}` | Sanctum | Buat (slot idempotensi atomik `CREATING` sebelum charge Midtrans) & cek top-up QRIS/VA |
+| `POST` / `GET` | `/api/v1/topups`, `/api/v1/topups/{order_id}` | Sanctum | Buat (`CREATING` atomik + rekonsiliasi `/v2/{order_id}/status` bila ambigu -> `UNKNOWN_PROVIDER_STATE`) & cek top-up |
 | `POST` | `/api/v1/pulls/prepare` | Sanctum | Reserve saldo & siapkan EIP-712 `PullAuthorization` |
 | `POST` | `/api/v1/pulls/{pull_id}/confirm` | Sanctum | Verifikasi signature pemain & antrekan `SUBMIT_DRAW_ONCHAIN` |
 | `GET` | `/api/v1/pulls/{pull_id}` | Sanctum | Status pull, dispense, dan refund |
@@ -50,9 +50,9 @@ Layanan backend Laravel 13 (`PHP ^8.3`, Laravel Sanctum, `php-mqtt/client`) untu
 ## Menjalankan Worker & Pengujian
 
 - **API Server**: `php artisan serve`
-- **Relayer On-Chain**: `php artisan outbox:process-chain --limit=25` (atomic `PENDING -> PROCESSING` claim)
+- **Relayer On-Chain**: `php artisan outbox:process-chain --limit=25` (atomic `PENDING -> PROCESSING` claim + auto-reclaim lease `OUTBOX_PROCESSING_LEASE_SECONDS`)
 - **Sinkronisasi Hasil & Timeout VRF**: `php artisan chain:sync-draws --limit=25` (otomatis memanggil `cancelPendingDraw` + refund off-chain saat melewati `minCancelDelay`)
-- **Dispatcher MQTT QoS 1**: `php artisan outbox:dispatch-mqtt --limit=25` (atomic `PENDING -> PROCESSING` claim)
+- **Dispatcher MQTT QoS 1**: `php artisan outbox:dispatch-mqtt --limit=25` (atomic `PENDING -> PROCESSING` claim + auto-reclaim lease)
 - **Listener Telemetri MQTT QoS 1**: `php artisan mqtt:listen`
 - **Rekonsiliasi Operator CLI**: `php artisan dispense:reconcile {dispense_id} {DISPENSED|FAILED} --reason=...`
 - **Suite Pengujian PHPUnit**:

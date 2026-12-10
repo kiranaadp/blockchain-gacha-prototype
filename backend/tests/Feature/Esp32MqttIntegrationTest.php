@@ -541,5 +541,19 @@ class Esp32MqttIntegrationTest extends TestCase
             'deduplication_key' => "dispatch:{$ctx2['job']->dispense_id}",
             'status' => 'PROCESSED',
         ]);
+
+        // Stale PROCESSING lease (> 120s) is automatically reclaimed and dispatched
+        \Illuminate\Support\Facades\DB::table('outbox_messages')
+            ->where('deduplication_key', "dispatch:{$ctx1['job']->dispense_id}")
+            ->update(['updated_at' => now()->subMinutes(5)]);
+
+        $this->artisan('outbox:dispatch-mqtt')->assertExitCode(0);
+
+        $this->assertCount(2, $this->publishedMqtt);
+        $this->assertSame($ctx1['job']->dispense_id, $this->publishedMqtt[1]['payload']['dispense_id']);
+        $this->assertDatabaseHas('outbox_messages', [
+            'deduplication_key' => "dispatch:{$ctx1['job']->dispense_id}",
+            'status' => 'PROCESSED',
+        ]);
     }
 }

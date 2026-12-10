@@ -29,6 +29,7 @@ class BlockchainOutboxService
      */
     public function processPendingMessages(int $limit = 25): array
     {
+        OutboxMessage::reclaimStaleProcessing(['SUBMIT_DRAW_ONCHAIN', 'RECORD_REFUND_ONCHAIN']);
         $now = now();
         $messages = OutboxMessage::query()
             ->where('status', 'PENDING')

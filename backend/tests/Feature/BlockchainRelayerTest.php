@@ -120,7 +120,7 @@ class BlockchainRelayerTest extends TestCase
             'signature' => $wrongSig,
         ])->assertStatus(422)->assertJsonPath('error.code', 'SIGNATURE_INVALID');
 
-        // Valid EIP-191 ownership signature succeeds
+        // Valid EIP-191 ownership signature succeeds and consumes challenge
         $linkSig = (string) $relayer->signPersonalMessage($playerKey, $challenge)['signature'];
         $this->withToken($token)->postJson('/api/v1/me/signers', [
             'chain_id' => 84532,
@@ -128,6 +128,31 @@ class BlockchainRelayerTest extends TestCase
             'message' => $challenge,
             'signature' => $linkSig,
         ])->assertStatus(201);
+
+        // Replaying the same consumed challenge must fail with CHALLENGE_REPLAYED
+        $this->withToken($token)->postJson('/api/v1/me/signers', [
+            'chain_id' => 84532,
+            'signer_address' => $playerAddr,
+            'message' => $challenge,
+            'signature' => $linkSig,
+        ])->assertStatus(422)->assertJsonPath('error.code', 'CHALLENGE_REPLAYED');
+
+        // Expired challenge must fail with CHALLENGE_EXPIRED
+        $expiredChallengeRes = $this->withToken($token)
+            ->getJson("/api/v1/me/signers/challenge?chain_id=84532&signer_address={$playerAddr}")
+            ->assertOk();
+        $expiredMsg = (string) $expiredChallengeRes->json('data.message');
+        $expiredNonce = (string) $expiredChallengeRes->json('data.nonce');
+        \App\Models\SignerChallenge::query()
+            ->where('nonce', $expiredNonce)
+            ->update(['expires_at' => now()->subMinute()]);
+        $expiredSig = (string) $relayer->signPersonalMessage($playerKey, $expiredMsg)['signature'];
+        $this->withToken($token)->postJson('/api/v1/me/signers', [
+            'chain_id' => 84532,
+            'signer_address' => $playerAddr,
+            'message' => $expiredMsg,
+            'signature' => $expiredSig,
+        ])->assertStatus(422)->assertJsonPath('error.code', 'CHALLENGE_EXPIRED');
 
         $sessionRes = $this->withHeader('X-Device-Auth', 'dev-device-secret-gacha-001')
             ->postJson('/api/v1/device/v1/machines/GACHA-001/sessions')
@@ -548,5 +573,19 @@ class BlockchainRelayerTest extends TestCase
         $wallet->refresh();
         $this->assertSame(50000, $wallet->available_balance);
         $this->assertSame(0, $wallet->reserved_balance);
+
+        // Stale PROCESSING chain outbox row (> 120s) is reclaimed and processed cleanly
+        \Illuminate\Support\Facades\DB::table('outbox_messages')
+            ->where('deduplication_key', "record_refund:{$pullId}")
+            ->update([
+                'status' => 'PROCESSING',
+                'updated_at' => now()->subMinutes(5),
+            ]);
+
+        $this->artisan('outbox:process-chain')->assertExitCode(0);
+        $this->assertDatabaseHas('outbox_messages', [
+            'deduplication_key' => "record_refund:{$pullId}",
+            'status' => 'PROCESSED',
+        ]);
     }
 }

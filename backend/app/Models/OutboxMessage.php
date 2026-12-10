@@ -28,4 +28,27 @@ class OutboxMessage extends Model
             'processed_at' => 'datetime',
         ];
     }
+
+    /**
+     * Reclaim PROCESSING rows whose worker lease expired after a crash or termination.
+     *
+     * @param  list<string>  $eventTypes
+     */
+    public static function reclaimStaleProcessing(array $eventTypes, ?int $leaseSeconds = null): int
+    {
+        $lease = $leaseSeconds ?? max(1, (int) config('services.outbox.processing_lease_seconds', 120));
+        $now = now();
+        $staleCutoff = $now->copy()->subSeconds($lease);
+
+        return self::query()
+            ->where('status', 'PROCESSING')
+            ->whereIn('event_type', $eventTypes)
+            ->where('updated_at', '<=', $staleCutoff)
+            ->update([
+                'status' => 'PENDING',
+                'available_at' => $now,
+                'last_error' => 'Recovered stale PROCESSING lease after worker interruption.',
+                'updated_at' => $now,
+            ]);
+    }
 }

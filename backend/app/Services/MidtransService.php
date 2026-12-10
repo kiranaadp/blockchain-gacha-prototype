@@ -47,24 +47,41 @@ class MidtransService
         try {
             $response = $this->client()->post($this->baseUrl().'/v2/charge', $payload);
         } catch (ConnectionException $e) {
-            throw new PaymentProviderUnavailableException('Midtrans API connection failed.', 0, $e);
+            throw new PaymentProviderUnavailableException(
+                'Midtrans API connection failed.',
+                0,
+                $e,
+                ambiguousOutcome: true,
+            );
         }
 
         if ($response->serverError()) {
             throw new PaymentProviderUnavailableException(
-                "Midtrans charge endpoint returned HTTP {$response->status()}."
+                "Midtrans charge endpoint returned HTTP {$response->status()}.",
+                0,
+                null,
+                ambiguousOutcome: true,
             );
         }
 
         $body = $response->json();
         if (! is_array($body)) {
-            throw new PaymentProviderUnavailableException('Midtrans charge returned an invalid JSON payload.');
+            throw new PaymentProviderUnavailableException(
+                'Midtrans charge returned an invalid JSON payload.',
+                0,
+                null,
+                ambiguousOutcome: true,
+            );
         }
 
         $statusCode = (string) ($body['status_code'] ?? $response->status());
         if ($response->clientError() || ! in_array($statusCode, ['200', '201'], true)) {
+            $isAmbiguousStatus = (int) $statusCode >= 500;
             throw new PaymentProviderUnavailableException(
-                sprintf('Midtrans charge rejected (%s): %s', $statusCode, (string) ($body['status_message'] ?? 'unknown'))
+                sprintf('Midtrans charge rejected (%s): %s', $statusCode, (string) ($body['status_message'] ?? 'unknown')),
+                0,
+                null,
+                ambiguousOutcome: $isAmbiguousStatus,
             );
         }
 

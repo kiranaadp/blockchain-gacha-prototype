@@ -17,6 +17,7 @@ class OutboxDispatchMqttCommand extends Command
     public function handle(DispenseService $dispenseService): int
     {
         $limit = max(1, (int) $this->option('limit'));
+        OutboxMessage::reclaimStaleProcessing(['DISPATCH_DISPENSE']);
         $now = now();
 
         $messages = OutboxMessage::query()

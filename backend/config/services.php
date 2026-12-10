@@ -73,4 +73,8 @@ return [
         'timeout_seconds' => (int) env('BLOCKCHAIN_RELAYER_TIMEOUT_SECONDS', 60),
     ],
 
+    'outbox' => [
+        'processing_lease_seconds' => (int) env('OUTBOX_PROCESSING_LEASE_SECONDS', 120),
+    ],
+
 ];

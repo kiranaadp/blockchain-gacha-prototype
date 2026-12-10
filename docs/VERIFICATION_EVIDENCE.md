@@ -98,11 +98,11 @@ php vendor/bin/phpunit --testdox
 ```
 
 Output aktual (`PHP 8.4.27`, `PHPUnit 12.5.48`, `sqlite :memory:`):
-- **Total**: **OK (`21 tests`, `376 assertions`)**, durasi `23.049s`
-- `ApiDatabaseIntegration` (2 tests, termasuk verifikasi kepemilikan signer EIP-191 via `/api/v1/me/signers/challenge`) — PASSED
-- `BlockchainRelayer` (4 tests, termasuk penolakan signature attacker saat `linkSigner`, EIP-712 confirm, dan otomatisasi `cancelPendingDraw` + refund saat VRF timeout) — PASSED
-- `Esp32MqttIntegration` (7 tests, termasuk broker TCP Aedes QoS 1, rekonsiliasi operator API/CLI, dan atomic claim `PENDING -> PROCESSING` pada `outbox:dispatch-mqtt`) — PASSED
-- `MidtransIntegration` (5 tests, termasuk reservasi atomik `CREATING` terhadap race `Idempotency-Key` dan cleanup setelah 503) — PASSED
+- **Total**: **OK (`24 tests`, `409 assertions`)**, durasi `39.323s`
+- `ApiDatabaseIntegration` (2 tests, termasuk challenge signer acak + expiry via `/api/v1/me/signers/challenge`) — PASSED
+- `BlockchainRelayer` (4 tests, termasuk penolakan `CHALLENGE_REPLAYED`, `CHALLENGE_EXPIRED`, `SIGNATURE_INVALID`, auto-cancel VRF timeout, dan auto-reclaim lease `PROCESSING` pada outbox) — PASSED
+- `Esp32MqttIntegration` (7 tests, termasuk broker TCP Aedes QoS 1, rekonsiliasi operator API/CLI, dan atomic claim + auto-reclaim lease `PROCESSING` pada `outbox:dispatch-mqtt`) — PASSED
+- `MidtransIntegration` (8 tests, termasuk reservasi atomik `CREATING`, rekonsiliasi `/v2/{order_id}/status` saat charge ambigu, dan preservasi `UNKNOWN_PROVIDER_STATE`) — PASSED
 - `PullApi` (1 test) — PASSED
 - `Example` (2 tests) — PASSED
 
@@ -176,9 +176,10 @@ Selain tes mock/unit, harness broker TCP Aedes (`iot/mqtt-e2e/qos1-broker-harnes
 2. **Deduplikasi `dispense_id` ESP32**: [DispenseStateMachine.h](../iot/esp32_gacha/lib/DispenseStateMachine/DispenseStateMachine.h) menyimpan `last_dispense_id` serta ring-buffer riwayat persisten di NVS dengan kapasitas **32 `dispense_id` terminal terakhir** (`kHistoryCapacity = 32`).
 3. **Rekonsiliasi Operator**: Alur operator tersedia melalui [OperatorDispenseController.php](../backend/app/Http/Controllers/Api/V1/OperatorDispenseController.php) (`GET /api/v1/operator/dispense-jobs`, `POST /api/v1/operator/dispense-jobs/{dispense_id}/reconcile` dengan middleware `EnsureOperator`) dan perintah Artisan `dispense:reconcile`.
 4. **Keamanan & Otomatisasi Tambahan**:
-   - Outbox worker (`outbox:dispatch-mqtt` & `outbox:process-chain`) mengklaim baris secara atomik (`PENDING -> PROCESSING`).
+   - Outbox worker (`outbox:dispatch-mqtt` & `outbox:process-chain`) mengklaim baris secara atomik (`PENDING -> PROCESSING`) dan otomatis memulihkan lease `PROCESSING` yang kedaluwarsa (`OutboxMessage::reclaimStaleProcessing`, default 120 detik) apabila worker mati.
    - Worker `chain:sync-draws` otomatis membatalkan permintaan VRF yang melewati batas `minCancelDelay` melalui `cancelPendingDraw()` dan memicu refund off-chain + pencatatan `RECORD_REFUND_ONCHAIN`.
-   - Penautan signer (`POST /api/v1/me/signers`) mensyaratkan challenge unik pengguna + tanda tangan kriptografis EIP-191.
+   - Penautan signer (`POST /api/v1/me/signers`) mensyaratkan challenge persisten ber-`nonce` acak, kedaluwarsa (`expires_at` 5 menit), single-use (`consumed_at`), dan tanda tangan kriptografis EIP-191.
+   - Kegagalan komunikasi ambigu pada Midtrans `/v2/charge` (timeout/5xx) otomatis diperiksa ulang via `/v2/{order_id}/status` atau dipertahankan dalam status `UNKNOWN_PROVIDER_STATE` agar tidak terjadi duplikasi charge maupun order yatim.
    - Firmware ESP32 mendukung transport TLS (`WiFiClientSecure` + `MQTT_CA_CERT` saat `MQTT_USE_TLS = true`).
-   - CI otomatis tersedia melalui `.github/workflows/ci.yml` (Hardhat test/typecheck, Laravel PHPUnit + broker TCP Aedes, serta PlatformIO build `pio run`).
+   - CI otomatis tersedia melalui `.github/workflows/ci.yml` (Hardhat test/typecheck, Laravel PHPUnit + broker TCP Aedes, serta PlatformIO build `pio run` — Run `#48630071768` selesai `success` pada seluruh 3 job).
 5. **Perangkat Fisik, Settlement Sandbox & Antarmuka Pengguna**: Host Windows ini belum memiliki `pio` (PlatformIO CLI) atau board ESP32 fisik terpasang sehingga build firmware lokal & uji aktuator/IR fisik belum dijalankan di host ini (build `pio run` dikonfigurasi di GitHub Actions CI). Transaksi live Midtrans Sandbox (`GCH-SBX-20261210191956-8b5b32`) sudah lolos `charge` dan `status` API (`201 pending`), sedangkan settlement akhir di simulator web Midtrans + aplikasi UI frontend (mockup naskah) tetap di luar cakupan eksekusi host lokal.

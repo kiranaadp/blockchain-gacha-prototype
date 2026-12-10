@@ -68,7 +68,10 @@ class TopupController extends Controller
             ->first();
 
         if ($existing !== null) {
-            return $this->respondForExistingOrder($existing, $amount, $method, $bankCode);
+            $resolved = $this->handleExistingOrderOnStore($existing, $amount, $method, $bankCode);
+            if ($resolved !== null) {
+                return $resolved;
+            }
         }
 
         $orderId = sprintf('GCH-%s-%s', now()->format('Ymd'), strtoupper(Str::random(8)));
@@ -114,7 +117,10 @@ class TopupController extends Controller
                 ->first();
 
             if ($concurrent !== null) {
-                return $this->respondForExistingOrder($concurrent, $amount, $method, $bankCode);
+                $resolved = $this->handleExistingOrderOnStore($concurrent, $amount, $method, $bankCode);
+                if ($resolved !== null) {
+                    return $resolved;
+                }
             }
 
             throw $e;
@@ -123,45 +129,63 @@ class TopupController extends Controller
         try {
             $chargeResponse = $this->midtrans->chargeTopup($orderId, $amount, $method, $bankCode);
         } catch (PaymentProviderUnavailableException $e) {
-            PaymentOrder::query()
-                ->whereKey($order->id)
-                ->where('local_status', 'CREATING')
-                ->delete();
+            if (! $e->ambiguousOutcome) {
+                PaymentOrder::query()
+                    ->whereKey($order->id)
+                    ->where('local_status', 'CREATING')
+                    ->delete();
+
+                return response()->json([
+                    'error' => [
+                        'code' => 'DEPENDENCY_UNAVAILABLE',
+                        'message' => $e->getMessage(),
+                    ],
+                ], 503);
+            }
+
+            $reconciled = $this->reconcileUnknownProviderOrder($order, deleteIfNotFound: true);
+            if ($reconciled['outcome'] === 'RECOVERED') {
+                return response()->json([
+                    'data' => $this->serializeOrder($reconciled['order']),
+                ], 201);
+            }
+
+            if ($reconciled['outcome'] === 'CONFIRMED_NOT_FOUND') {
+                return response()->json([
+                    'error' => [
+                        'code' => 'DEPENDENCY_UNAVAILABLE',
+                        'message' => $e->getMessage(),
+                    ],
+                ], 503);
+            }
+
+            // Status probe also failed/ambiguous: keep UNKNOWN_PROVIDER_STATE so order_id is preserved
+            // and retries cannot create a duplicate charge at Midtrans.
+            $order->update(['local_status' => 'UNKNOWN_PROVIDER_STATE']);
 
             return response()->json([
                 'error' => [
                     'code' => 'DEPENDENCY_UNAVAILABLE',
-                    'message' => $e->getMessage(),
+                    'message' => 'Midtrans charge outcome is unknown; order preserved for reconciliation.',
+                    'order_id' => $order->order_id,
+                    'provider_state_unknown' => true,
                 ],
             ], 503);
         }
 
-        $paymentDetails = $this->midtrans->extractPaymentDetails($method, $bankCode, $chargeResponse);
-        $expiresAt = isset($paymentDetails['expires_at'])
-            ? Carbon::parse((string) $paymentDetails['expires_at'])
-            : now()->addMinutes(15);
-
-        $order->update([
-            'local_status' => 'PENDING',
-            'provider_status' => (string) ($chargeResponse['transaction_status'] ?? 'pending'),
-            'provider_transaction_id' => $chargeResponse['transaction_id'] ?? null,
-            'payment_details_encrypted' => Crypt::encryptString(
-                json_encode($paymentDetails, JSON_THROW_ON_ERROR)
-            ),
-            'expires_at' => $expiresAt,
-        ]);
+        $this->hydratePendingOrderFromProviderResponse($order, $chargeResponse);
 
         return response()->json([
             'data' => $this->serializeOrder($order->fresh()),
         ], 201);
     }
 
-    private function respondForExistingOrder(
+    private function handleExistingOrderOnStore(
         PaymentOrder $existing,
         int $amount,
         string $method,
         ?string $bankCode,
-    ): JsonResponse {
+    ): ?JsonResponse {
         if (
             $existing->amount !== $amount
             || $existing->payment_method !== $method
@@ -184,9 +208,104 @@ class TopupController extends Controller
             ], 409);
         }
 
+        if ($existing->local_status === 'UNKNOWN_PROVIDER_STATE') {
+            $reconciled = $this->reconcileUnknownProviderOrder($existing, deleteIfNotFound: true);
+            if ($reconciled['outcome'] === 'RECOVERED') {
+                return response()->json([
+                    'data' => $this->serializeOrder($reconciled['order']),
+                ], 200);
+            }
+            if ($reconciled['outcome'] === 'CONFIRMED_NOT_FOUND') {
+                // Midtrans confirmed the previous ambiguous order was never created; allow fresh attempt.
+                return null;
+            }
+
+            return response()->json([
+                'error' => [
+                    'code' => 'DEPENDENCY_UNAVAILABLE',
+                    'message' => 'Previous charge outcome is still unknown; cannot safely create a duplicate charge.',
+                    'order_id' => $existing->order_id,
+                    'provider_state_unknown' => true,
+                ],
+            ], 503);
+        }
+
         return response()->json([
             'data' => $this->serializeOrder($existing),
         ], 200);
+    }
+
+    /**
+     * @return array{outcome: 'RECOVERED'|'CONFIRMED_NOT_FOUND'|'STILL_UNKNOWN', order: ?PaymentOrder}
+     */
+    private function reconcileUnknownProviderOrder(PaymentOrder $order, bool $deleteIfNotFound): array
+    {
+        try {
+            $statusResp = $this->midtrans->getTransactionStatus($order->order_id);
+        } catch (PaymentProviderUnavailableException) {
+            return ['outcome' => 'STILL_UNKNOWN', 'order' => $order];
+        }
+
+        $statusCode = (string) ($statusResp['status_code'] ?? '');
+        if ($statusCode === '404') {
+            if ($deleteIfNotFound) {
+                PaymentOrder::query()
+                    ->whereKey($order->id)
+                    ->whereIn('local_status', ['CREATING', 'UNKNOWN_PROVIDER_STATE'])
+                    ->delete();
+
+                return ['outcome' => 'CONFIRMED_NOT_FOUND', 'order' => null];
+            }
+
+            $order->update([
+                'local_status' => 'FAILED',
+                'provider_status' => 'not_found',
+            ]);
+
+            return ['outcome' => 'CONFIRMED_NOT_FOUND', 'order' => $order->fresh()];
+        }
+
+        if (in_array($statusCode, ['200', '201'], true) && ! empty($statusResp['transaction_status'])) {
+            $this->hydratePendingOrderFromProviderResponse($order, $statusResp);
+
+            return ['outcome' => 'RECOVERED', 'order' => $order->fresh()];
+        }
+
+        return ['outcome' => 'STILL_UNKNOWN', 'order' => $order];
+    }
+
+    /**
+     * @param  array<string, mixed>  $providerResp
+     */
+    private function hydratePendingOrderFromProviderResponse(PaymentOrder $order, array $providerResp): void
+    {
+        $paymentDetails = $this->midtrans->extractPaymentDetails(
+            $order->payment_method,
+            $order->bank_code,
+            $providerResp,
+        );
+        $expiresAt = isset($paymentDetails['expires_at'])
+            ? Carbon::parse((string) $paymentDetails['expires_at'])
+            : now()->addMinutes(15);
+
+        $providerStatus = strtolower((string) ($providerResp['transaction_status'] ?? 'pending'));
+        $terminalFailureMap = [
+            'expire' => 'EXPIRED',
+            'cancel' => 'CANCELLED',
+            'deny' => 'FAILED',
+            'failure' => 'FAILED',
+        ];
+        $localStatus = $terminalFailureMap[$providerStatus] ?? 'PENDING';
+
+        $order->update([
+            'local_status' => $localStatus,
+            'provider_status' => $providerStatus,
+            'provider_transaction_id' => $providerResp['transaction_id'] ?? $order->provider_transaction_id,
+            'payment_details_encrypted' => Crypt::encryptString(
+                json_encode($paymentDetails, JSON_THROW_ON_ERROR)
+            ),
+            'expires_at' => $expiresAt,
+        ]);
     }
 
     private function isUniqueConstraintViolation(QueryException $e): bool
@@ -220,6 +339,11 @@ class TopupController extends Controller
                     'message' => 'You do not own this top-up order.',
                 ],
             ], 403);
+        }
+
+        if ($order->local_status === 'UNKNOWN_PROVIDER_STATE') {
+            $reconciled = $this->reconcileUnknownProviderOrder($order, deleteIfNotFound: false);
+            $order = $reconciled['order'] ?? $order;
         }
 
         return response()->json([

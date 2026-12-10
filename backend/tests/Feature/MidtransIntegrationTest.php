@@ -342,4 +342,170 @@ class MidtransIntegrationTest extends TestCase
 
         Http::assertNothingSent();
     }
+
+    public function test_ambiguous_charge_failure_reconciles_existing_charge_without_duplicate(): void
+    {
+        $token = $this->registerUser('ambig-recover@example.com');
+
+        Http::fake(function (\Illuminate\Http\Client\Request $request) {
+            if (str_ends_with($request->url(), '/v2/charge')) {
+                return Http::response(['status_message' => 'Gateway timeout'], 504);
+            }
+
+            if (preg_match('#/v2/([^/]+)/status$#', $request->url(), $m) === 1) {
+                return Http::response([
+                    'status_code' => '201',
+                    'order_id' => $m[1],
+                    'transaction_id' => 'mid-tx-recovered-001',
+                    'transaction_status' => 'pending',
+                    'expiry_time' => '2026-12-11 04:00:00',
+                    'va_numbers' => [
+                        ['bank' => 'bca', 'va_number' => '8001122334455'],
+                    ],
+                ], 200);
+            }
+
+            return Http::response([], 404);
+        });
+
+        $res = $this->withToken($token)
+            ->withHeader('Idempotency-Key', 'topup-ambig-recover')
+            ->postJson('/api/v1/topups', [
+                'amount' => 45000,
+                'payment_method' => 'va',
+                'bank_code' => 'bca',
+            ]);
+
+        $res->assertStatus(201)
+            ->assertJsonPath('data.status', 'PENDING')
+            ->assertJsonPath('data.payment_details.va_number', '8001122334455');
+
+        $this->assertDatabaseHas('payment_orders', [
+            'idempotency_key' => 'topup-ambig-recover',
+            'local_status' => 'PENDING',
+            'provider_transaction_id' => 'mid-tx-recovered-001',
+        ]);
+    }
+
+    public function test_ambiguous_charge_failure_confirmed_404_allows_safe_retry(): void
+    {
+        $token = $this->registerUser('ambig-404@example.com');
+        $attempt = 0;
+
+        Http::fake(function (\Illuminate\Http\Client\Request $request) use (&$attempt) {
+            if (str_ends_with($request->url(), '/v2/charge')) {
+                $attempt++;
+                if ($attempt === 1) {
+                    return Http::response(['status_message' => 'Upstream 502'], 502);
+                }
+
+                return Http::response([
+                    'status_code' => '201',
+                    'transaction_id' => 'mid-tx-after-404',
+                    'transaction_status' => 'pending',
+                    'actions' => [
+                        [
+                            'name' => 'generate-qr-code',
+                            'method' => 'GET',
+                            'url' => 'https://api.sandbox.midtrans.com/v2/qris/qr-after-404',
+                        ],
+                    ],
+                ], 201);
+            }
+
+            if (preg_match('#/v2/([^/]+)/status$#', $request->url()) === 1) {
+                return Http::response([
+                    'status_code' => '404',
+                    'status_message' => "Transaction doesn't exist.",
+                ], 404);
+            }
+
+            return Http::response([], 404);
+        });
+
+        $this->withToken($token)
+            ->withHeader('Idempotency-Key', 'topup-ambig-404')
+            ->postJson('/api/v1/topups', [
+                'amount' => 15000,
+                'payment_method' => 'qris',
+            ])
+            ->assertStatus(503);
+
+        $this->assertDatabaseMissing('payment_orders', [
+            'idempotency_key' => 'topup-ambig-404',
+        ]);
+
+        $this->withToken($token)
+            ->withHeader('Idempotency-Key', 'topup-ambig-404')
+            ->postJson('/api/v1/topups', [
+                'amount' => 15000,
+                'payment_method' => 'qris',
+            ])
+            ->assertStatus(201)
+            ->assertJsonPath('data.status', 'PENDING');
+    }
+
+    public function test_ambiguous_charge_with_unreachable_status_preserves_unknown_order_and_reconciles_later(): void
+    {
+        $token = $this->registerUser('ambig-unknown@example.com');
+        $providerDown = true;
+
+        Http::fake(function (\Illuminate\Http\Client\Request $request) use (&$providerDown) {
+            if ($providerDown) {
+                return Http::response(['status_message' => 'Service unavailable'], 503);
+            }
+
+            if (preg_match('#/v2/([^/]+)/status$#', $request->url(), $m) === 1) {
+                return Http::response([
+                    'status_code' => '201',
+                    'order_id' => $m[1],
+                    'transaction_id' => 'mid-tx-later-reconciled',
+                    'transaction_status' => 'pending',
+                    'va_numbers' => [
+                        ['bank' => 'bni', 'va_number' => '98811223344'],
+                    ],
+                ], 200);
+            }
+
+            return Http::response([], 404);
+        });
+
+        // Both /charge and /status fail -> order MUST be preserved in UNKNOWN_PROVIDER_STATE
+        $first = $this->withToken($token)
+            ->withHeader('Idempotency-Key', 'topup-ambig-unknown')
+            ->postJson('/api/v1/topups', [
+                'amount' => 30000,
+                'payment_method' => 'va',
+                'bank_code' => 'bni',
+            ]);
+        $first->assertStatus(503)->assertJsonPath('error.provider_state_unknown', true);
+        $preservedOrderId = (string) $first->json('error.order_id');
+        $this->assertNotEmpty($preservedOrderId);
+
+        $this->assertDatabaseHas('payment_orders', [
+            'order_id' => $preservedOrderId,
+            'local_status' => 'UNKNOWN_PROVIDER_STATE',
+        ]);
+
+        // While provider still down, retry must NOT issue a new /v2/charge
+        $this->withToken($token)
+            ->withHeader('Idempotency-Key', 'topup-ambig-unknown')
+            ->postJson('/api/v1/topups', [
+                'amount' => 30000,
+                'payment_method' => 'va',
+                'bank_code' => 'bni',
+            ])
+            ->assertStatus(503)
+            ->assertJsonPath('error.order_id', $preservedOrderId)
+            ->assertJsonPath('error.provider_state_unknown', true);
+
+        // Once Midtrans status endpoint recovers, GET /topups/{order_id} reconciles it cleanly
+        $providerDown = false;
+        $this->withToken($token)
+            ->getJson("/api/v1/topups/{$preservedOrderId}")
+            ->assertOk()
+            ->assertJsonPath('data.order_id', $preservedOrderId)
+            ->assertJsonPath('data.status', 'PENDING')
+            ->assertJsonPath('data.payment_details.va_number', '98811223344');
+    }
 }
