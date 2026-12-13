@@ -22,6 +22,9 @@ class MidtransIntegrationTest extends TestCase
 
         Config::set('services.midtrans.is_production', false);
         Config::set('services.midtrans.server_key', self::TEST_SERVER_KEY);
+        Config::set('services.midtrans.signature_secret_key', self::TEST_SERVER_KEY);
+        Config::set('services.midtrans.webhook_server_key', '');
+        Config::set('services.midtrans.allow_server_key_webhook_fallback', false);
         Config::set('services.midtrans.core_api_base_url', 'https://api.sandbox.midtrans.com');
     }
 
@@ -735,5 +738,136 @@ class MidtransIntegrationTest extends TestCase
             'transaction_status' => 'settlement',
             'signature_key' => $legacySig,
         ])->assertOk()->assertJsonPath('data.status', 'SETTLED');
+    }
+
+    public function test_webhook_signature_key_precedence_and_explicit_server_key_fallback_matrix(): void
+    {
+        $token = $this->registerUser('precedence-matrix@example.com');
+
+        Http::fake([
+            'https://api.sandbox.midtrans.com/v2/charge' => Http::response([
+                'status_code' => '201',
+                'transaction_id' => 'mid-tx-prec-001',
+                'transaction_status' => 'pending',
+                'expiry_time' => '2026-12-14 18:00:00',
+                'va_numbers' => [['bank' => 'bca', 'va_number' => '23808111222555']],
+            ], 201),
+            'https://api.sandbox.midtrans.com/v2/*/status' => function ($request) {
+                preg_match('#/v2/([^/]+)/status#', $request->url(), $m);
+
+                return Http::response([
+                    'status_code' => '200',
+                    'order_id' => $m[1] ?? '',
+                    'gross_amount' => '20000.00',
+                    'currency' => 'IDR',
+                    'transaction_status' => 'settlement',
+                    'fraud_status' => 'accept',
+                ], 200);
+            },
+        ]);
+
+        // Order A: signature_secret_key active (even with fallback flag=true) rejects legacy & server keys
+        $orderA = (string) $this->withToken($token)
+            ->withHeader('Idempotency-Key', 'topup-prec-a')
+            ->postJson('/api/v1/topups', [
+                'amount' => 20000,
+                'payment_method' => 'va',
+                'bank_code' => 'bca',
+            ])
+            ->assertStatus(201)
+            ->json('data.order_id');
+
+        Config::set('services.midtrans.server_key', 'SB-Mid-server-CORE-ONLY');
+        Config::set('services.midtrans.signature_secret_key', 'Mid-sig-PRIMARY-2026');
+        Config::set('services.midtrans.webhook_server_key', 'Mid-server-LEGACY-KEY');
+        Config::set('services.midtrans.allow_server_key_webhook_fallback', true);
+
+        // Scenario 3 & 8: Legacy Webhook Key rejected when Signature Secret Key is configured
+        $legacySigA = hash('sha512', $orderA.'20020000.00Mid-server-LEGACY-KEY');
+        $this->postJson('/api/v1/webhooks/midtrans', [
+            'order_id' => $orderA,
+            'status_code' => '200',
+            'gross_amount' => '20000.00',
+            'currency' => 'IDR',
+            'transaction_status' => 'settlement',
+            'signature_key' => $legacySigA,
+        ])->assertStatus(403);
+
+        // Scenario 4 & 8: Server Key rejected when Signature Secret Key is configured
+        $serverSigA = hash('sha512', $orderA.'20020000.00SB-Mid-server-CORE-ONLY');
+        $this->postJson('/api/v1/webhooks/midtrans', [
+            'order_id' => $orderA,
+            'status_code' => '200',
+            'gross_amount' => '20000.00',
+            'currency' => 'IDR',
+            'transaction_status' => 'settlement',
+            'signature_key' => $serverSigA,
+        ])->assertStatus(403);
+
+        // Wallet unchanged after rejected webhooks
+        $this->withToken($token)->getJson('/api/v1/wallet')->assertOk()->assertJsonPath('data.available_balance', 0);
+
+        // Scenario 1 & 10: Signature Secret Key accepted & replay is idempotent
+        $primarySigA = hash('sha512', $orderA.'20020000.00Mid-sig-PRIMARY-2026');
+        $this->postJson('/api/v1/webhooks/midtrans', [
+            'order_id' => $orderA,
+            'status_code' => '200',
+            'gross_amount' => '20000.00',
+            'currency' => 'IDR',
+            'transaction_status' => 'settlement',
+            'signature_key' => $primarySigA,
+        ])->assertOk()->assertJsonPath('data.status', 'SETTLED');
+
+        $this->postJson('/api/v1/webhooks/midtrans', [
+            'order_id' => $orderA,
+            'status_code' => '200',
+            'gross_amount' => '20000.00',
+            'currency' => 'IDR',
+            'transaction_status' => 'settlement',
+            'signature_key' => $primarySigA,
+        ])->assertOk()->assertJsonPath('data.already_processed', true);
+
+        $this->withToken($token)->getJson('/api/v1/wallet')->assertOk()->assertJsonPath('data.available_balance', 20000);
+
+        // Order B: No signature_secret_key and no webhook_server_key -> server_key fallback gated by flag
+        $orderB = (string) $this->withToken($token)
+            ->withHeader('Idempotency-Key', 'topup-prec-b')
+            ->postJson('/api/v1/topups', [
+                'amount' => 20000,
+                'payment_method' => 'va',
+                'bank_code' => 'bca',
+            ])
+            ->assertStatus(201)
+            ->json('data.order_id');
+
+        Config::set('services.midtrans.signature_secret_key', '');
+        Config::set('services.midtrans.webhook_server_key', '');
+        Config::set('services.midtrans.allow_server_key_webhook_fallback', false);
+
+        $serverSigB = hash('sha512', $orderB.'20020000.00SB-Mid-server-CORE-ONLY');
+
+        // Scenario 6: Rejected when allow_server_key_webhook_fallback=false
+        $this->postJson('/api/v1/webhooks/midtrans', [
+            'order_id' => $orderB,
+            'status_code' => '200',
+            'gross_amount' => '20000.00',
+            'currency' => 'IDR',
+            'transaction_status' => 'settlement',
+            'signature_key' => $serverSigB,
+        ])->assertStatus(403);
+
+        // Scenario 7: Accepted when allow_server_key_webhook_fallback=true and no other keys exist
+        Config::set('services.midtrans.allow_server_key_webhook_fallback', true);
+        $this->postJson('/api/v1/webhooks/midtrans', [
+            'order_id' => $orderB,
+            'status_code' => '200',
+            'gross_amount' => '20000.00',
+            'currency' => 'IDR',
+            'transaction_status' => 'settlement',
+            'signature_key' => $serverSigB,
+        ])->assertOk()->assertJsonPath('data.status', 'SETTLED');
+
+        $this->withToken($token)->getJson('/api/v1/wallet')->assertOk()->assertJsonPath('data.available_balance', 40000);
+        $this->assertSame(2, WalletLedger::query()->where('entry_type', 'TOPUP_CREDIT')->count());
     }
 }

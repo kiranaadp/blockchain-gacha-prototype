@@ -13,11 +13,11 @@ blockchain-gacha-prototype/
 ```
 
 > **Bukti Pengujian & CI Terbaru**:
-> - **Commit Terverifikasi CI**: `11784d2ea5f3cce9a4ebd1ba031aef13658de341`
-> - **GitHub Actions CI**: [Run #49110127323](https://github.com/kiranaadp/blockchain-gacha-prototype/actions/runs/49110127323) (Run #15, `3/3 jobs SUCCESS`; Run #14 [49108112772](https://github.com/kiranaadp/blockchain-gacha-prototype/actions/runs/49108112772) juga `3/3 jobs SUCCESS`)
+> - **Commit Terverifikasi CI**: `55101ec6123d6c6cd50eaf6fa06a575e049468ae`
+> - **GitHub Actions CI**: [Run #49111800149](https://github.com/kiranaadp/blockchain-gacha-prototype/actions/runs/49111800149) (Run #16, `3/3 jobs SUCCESS`)
 > - **Smart Contracts (`hardhat test`)**: `20 tests passing` (`11 solidity`, `9 nodejs`)
-> - **Backend Laravel (`phpunit`)**: `39 tests, 606 assertions` pada CI Run #15 (`40 tests` lokal setelah penambahan uji fallback `MIDTRANS_SIGNATURE_SECRET_KEY` pada Phase 3.3.3)
-> - **Playwright Browser E2E (`npm run test:e2e`)**: `4 tests passed` (bagian dari pipeline GitHub Actions CI; mencakup skenario negatif *malformed*, *unregistered*, *expired*, dan *used machine nonce* serta pembatalan tanda tangan EIP-712; screenshot & hasil uji tersedia pada workflow artifact `playwright-e2e-artifacts` ID `16674651646`, `703.590 bytes`)
+> - **Backend Laravel (`phpunit`)**: `40 tests, 612 assertions` pada CI Run #16 (`41 tests, 631 assertions` lokal setelah hardening prioritas `MIDTRANS_SIGNATURE_SECRET_KEY` dan `MIDTRANS_ALLOW_SERVER_KEY_WEBHOOK_FALLBACK=false` pada Phase 3.3.4)
+> - **Playwright Browser E2E (`npm run test:e2e`)**: `4 tests passed` (bagian dari pipeline GitHub Actions CI; mencakup skenario negatif *malformed*, *unregistered*, *expired*, dan *used machine nonce* serta pembatalan tanda tangan EIP-712; screenshot & hasil uji tersedia pada workflow artifact `playwright-e2e-artifacts` ID `16675024368`, `702.952 bytes`)
 > - **IoT ESP32 & MQTT (CI)**: PlatformIO firmware build (`pio run`) dan MQTT QoS 1 broker self-test (`passed: true`) berhasil
 >
 > **Eksperimen Manual Sandbox & Testnet (Terpisah dari CI)**:

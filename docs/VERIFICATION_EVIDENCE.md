@@ -189,22 +189,22 @@ Selain tes mock/unit, harness broker TCP Aedes (`iot/mqtt-e2e/qos1-broker-harnes
 ## 6. Automated Browser E2E & Negative Transaction Verification
 
 ### A. Ringkasan Eksekusi CI & Pengujian Terkini
-- **Commit Baseline CI**: `11784d2ea5f3cce9a4ebd1ba031aef13658de341` (Phase 3.3.2)
-- **GitHub Actions Run Terakhir Terverifikasi**: [`49110127323`](https://github.com/kiranaadp/blockchain-gacha-prototype/actions/runs/49110127323) (Run #15, `completed — success` pada seluruh 3 job; Run #14 [`49108112772`](https://github.com/kiranaadp/blockchain-gacha-prototype/actions/runs/49108112772) pada commit `da6d82a` juga `completed — success`):
+- **Commit Baseline CI**: `55101ec6123d6c6cd50eaf6fa06a575e049468ae` (Phase 3.3.3)
+- **GitHub Actions Run Terakhir Terverifikasi**: [`49111800149`](https://github.com/kiranaadp/blockchain-gacha-prototype/actions/runs/49111800149) (Run #16, `completed — success` pada seluruh 3 job):
   - `Smart Contracts (Hardhat 3 + TypeScript)`: `completed — success` (`20 passing: 11 solidity, 9 nodejs`)
-  - `Backend Laravel + Real TCP MQTT Broker`: `completed — success` (Vite production build + PHPUnit `39 tests, 606 assertions` pada Run #15 + Playwright Browser E2E `4 passed` + artifact upload `playwright-e2e-artifacts`)
+  - `Backend Laravel + Real TCP MQTT Broker`: `completed — success` (Vite production build + PHPUnit `40 tests, 612 assertions` pada Run #16 + Playwright Browser E2E `4 passed` + artifact upload `playwright-e2e-artifacts`)
   - `IoT ESP32 Firmware Build (PlatformIO) & MQTT QoS 1 Self-Test`: `completed — success` (`pio run` & `qos1-broker-harness.mjs --self-test` `passed: true`)
-- **Artefak Workflow**: `playwright-e2e-artifacts` (Artifact ID `16674651646`, `703.590 bytes`) berisi screenshot halaman pemain dan `test-results` dari Playwright.
+- **Artefak Workflow**: `playwright-e2e-artifacts` (Artifact ID `16675024368`, `702.952 bytes`) berisi screenshot halaman pemain dan `test-results` dari Playwright.
 
 ### B. Pemisahan Jenis Pengujian & Status Komponen
 
 | Komponen | Status | Cakupan & Catatan Bukti |
 | :--- | :--- | :--- |
-| **Smart Contract automated tests** | **PASS** | `20 passing` (`11 solidity`, `9 nodejs`) pada CI Run #15 — termasuk Timelock 300s, fuzz prize mapping, dan kompatibilitas dual-signature `relayer-cli.mjs`. |
-| **Backend automated tests (PHPUnit)** | **PASS** | `39 tests, 606 assertions` pada CI Run #15 (`40 tests` lokal setelah penambahan uji fallback `MIDTRANS_SIGNATURE_SECRET_KEY` pada Phase 3.3.3). |
-| **Playwright tests (`kapsulchain.spec.mjs`)** | **PASS** | `4 passed` pada CI Run #15 (Chromium headless `390×844`, `360×800`, `1280×800`, termasuk negative nonce & EIP-712 cancellation). |
-| **MQTT QoS 1 self-test** | **PASS** | `qos1-broker-harness.mjs --self-test` (`passed: true`) pada CI Run #15. |
-| **PlatformIO firmware build** | **PASS** | `pio run` sukses pada CI Run #15 (bukan pengujian perangkat fisik). |
+| **Smart Contract automated tests** | **PASS** | `20 passing` (`11 solidity`, `9 nodejs`) pada CI Run #16 — termasuk Timelock 300s, fuzz prize mapping, dan kompatibilitas dual-signature `relayer-cli.mjs`. |
+| **Backend automated tests (PHPUnit)** | **PASS** | `40 tests, 612 assertions` pada CI Run #16 (`41 tests, 631 assertions` lokal setelah hardening prioritas `MIDTRANS_SIGNATURE_SECRET_KEY` & `MIDTRANS_ALLOW_SERVER_KEY_WEBHOOK_FALLBACK=false` pada Phase 3.3.4). |
+| **Playwright tests (`kapsulchain.spec.mjs`)** | **PASS** | `4 passed` pada CI Run #16 (Chromium headless `390×844`, `360×800`, `1280×800`, termasuk negative nonce & EIP-712 cancellation). |
+| **MQTT QoS 1 self-test** | **PASS** | `qos1-broker-harness.mjs --self-test` (`passed: true`) pada CI Run #16. |
+| **PlatformIO firmware build** | **PASS** | `pio run` sukses pada CI Run #16 (bukan pengujian perangkat fisik). |
 | **Midtrans BCA VA Sandbox settlement** | **COMPLETED** | Order `GCH-20261213-PNDOPLD4` (`Rp10.000`) terverifikasi `SETTLED` via simulator resmi + webhook HTTPS, `TOPUP_CREDIT` 1×, replay 2× aman (detail di Bagian 7). |
 | **Midtrans QRIS Sandbox settlement** | **BLOCKED** | Charge `201 pending` & webhook `pending`/`expire` berhasil, tetapi simulator QRIS Midtrans mengembalikan `"Transaction is unsuccessful."` (detail di Bagian 7). |
 | **Browser-to-Base-Sepolia VRF experiment** | **COMPLETED — documented evidence** | Pull ID `0x61826b91999746345e5058d50e6f4828f5f32a92409c90fca07a08fa900c0ef0` terverifikasi `FULFILLED` menggunakan *injected EIP-1193 test wallet* dan saldo *test fixture* terpisah dari eksperimen BCA VA (detail di Bagian 8; bukti terdokumentasi di repository, bukan verifikasi independen via explorer). |

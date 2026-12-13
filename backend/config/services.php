@@ -39,8 +39,13 @@ return [
         'is_production' => filter_var(env('MIDTRANS_IS_PRODUCTION', false), FILTER_VALIDATE_BOOLEAN),
         'server_key' => env('MIDTRANS_SERVER_KEY', ''),
         'signature_secret_key' => env('MIDTRANS_SIGNATURE_SECRET_KEY', ''),
-        // Deprecated legacy fallback; prefer MIDTRANS_SIGNATURE_SECRET_KEY.
+        // Deprecated legacy fallback; only used when signature_secret_key is empty.
         'webhook_server_key' => env('MIDTRANS_WEBHOOK_SERVER_KEY', ''),
+        // Explicit opt-in legacy fallback using server_key when both signature keys are empty.
+        'allow_server_key_webhook_fallback' => filter_var(
+            env('MIDTRANS_ALLOW_SERVER_KEY_WEBHOOK_FALLBACK', false),
+            FILTER_VALIDATE_BOOLEAN
+        ),
         'client_key' => env('MIDTRANS_CLIENT_KEY', ''),
         'core_api_base_url' => env(
             'MIDTRANS_CORE_API_BASE_URL',

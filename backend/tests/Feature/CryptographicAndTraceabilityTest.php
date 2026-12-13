@@ -42,6 +42,9 @@ class CryptographicAndTraceabilityTest extends TestCase
         Config::set('services.blockchain.backend_signer_key', self::BACKEND_KEY);
         Config::set('services.midtrans.is_production', false);
         Config::set('services.midtrans.server_key', 'SB-Mid-server-PHASE3-TEST-KEY');
+        Config::set('services.midtrans.signature_secret_key', 'SB-Mid-server-PHASE3-TEST-KEY');
+        Config::set('services.midtrans.webhook_server_key', '');
+        Config::set('services.midtrans.allow_server_key_webhook_fallback', false);
         Config::set('services.midtrans.core_api_base_url', 'https://api.sandbox.midtrans.com');
     }
 

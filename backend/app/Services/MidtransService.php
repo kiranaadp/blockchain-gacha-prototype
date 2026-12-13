@@ -116,28 +116,43 @@ class MidtransService
         string $grossAmount,
         string $providedSignatureKey,
     ): bool {
-        $signatureSecretKey = trim((string) config('services.midtrans.signature_secret_key', ''));
-        // Deprecated legacy fallback for environments still using MIDTRANS_WEBHOOK_SERVER_KEY.
-        $legacyWebhookKey = trim((string) config('services.midtrans.webhook_server_key', ''));
-        $primaryServerKey = $this->serverKey();
-
-        $candidateKeys = array_values(array_unique(array_filter(
-            [$signatureSecretKey, $legacyWebhookKey, $primaryServerKey],
-            static fn (string $k): bool => $k !== ''
-        )));
-
-        if ($providedSignatureKey === '' || $candidateKeys === []) {
+        if ($providedSignatureKey === '') {
             return false;
         }
 
-        foreach ($candidateKeys as $key) {
-            $expected = hash('sha512', $orderId.$statusCode.$grossAmount.$key);
-            if (hash_equals($expected, $providedSignatureKey)) {
-                return true;
-            }
+        $activeKey = $this->resolveWebhookSignatureKey();
+        if ($activeKey === '') {
+            return false;
         }
 
-        return false;
+        $expected = hash('sha512', $orderId.$statusCode.$grossAmount.$activeKey);
+
+        return hash_equals($expected, $providedSignatureKey);
+    }
+
+    private function resolveWebhookSignatureKey(): string
+    {
+        $signatureSecretKey = trim((string) config('services.midtrans.signature_secret_key', ''));
+        if ($signatureSecretKey !== '') {
+            return $signatureSecretKey;
+        }
+
+        // Deprecated legacy fallback when MIDTRANS_SIGNATURE_SECRET_KEY is not configured.
+        $legacyWebhookKey = trim((string) config('services.midtrans.webhook_server_key', ''));
+        if ($legacyWebhookKey !== '') {
+            return $legacyWebhookKey;
+        }
+
+        // Explicit opt-in legacy fallback using MIDTRANS_SERVER_KEY.
+        $allowServerKeyFallback = filter_var(
+            config('services.midtrans.allow_server_key_webhook_fallback', false),
+            FILTER_VALIDATE_BOOLEAN
+        );
+        if ($allowServerKeyFallback) {
+            return $this->serverKey();
+        }
+
+        return '';
     }
 
     /**
