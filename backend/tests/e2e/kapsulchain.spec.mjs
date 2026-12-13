@@ -15,29 +15,67 @@ const DEVICE_SECRET = 'dev-device-secret-gacha-001';
 const SCREENSHOT_DIR = path.join(process.cwd(), 'tests', 'e2e', 'screenshots');
 fs.mkdirSync(SCREENSHOT_DIR, { recursive: true });
 
-function attachErrorListeners(page, { allowExpected4xx = false } = {}) {
+function attachErrorListeners(page) {
     const errors = [];
+    const expectedHttpFailures = [];
+
+    const consumeExpectedFailure = (method, url, status) => {
+        const idx = expectedHttpFailures.findIndex(
+            (entry) => (!entry.method || entry.method === method)
+                && url.includes(entry.urlPattern)
+                && entry.status === status
+                && !entry.consumed,
+        );
+        if (idx !== -1) {
+            expectedHttpFailures[idx].consumed = true;
+            return true;
+        }
+        return false;
+    };
+
     page.on('pageerror', (err) => errors.push(`pageerror: ${err.message}`));
     page.on('console', (msg) => {
-        if (msg.type() === 'error') {
-            const text = msg.text();
-            if (allowExpected4xx && (text.includes('status of 422') || text.includes('status of 409'))) return;
-            errors.push(`console.error: ${text}`);
+        if (msg.type() !== 'error') return;
+        const text = msg.text();
+        const locUrl = msg.location()?.url || '';
+        const match = text.match(/status of (\d{3})/);
+        if (match) {
+            const status = Number(match[1]);
+            const matchedAllow = expectedHttpFailures.some(
+                (entry) => entry.status === status && locUrl.includes(entry.urlPattern),
+            );
+            if (matchedAllow) return;
         }
+        errors.push(`console.error: ${text} (${locUrl})`);
     });
     page.on('requestfailed', (req) => {
         const reason = req.failure()?.errorText || 'unknown';
-        // Ignore cancelled/aborted navigations triggered intentionally
         if (!reason.includes('ERR_ABORTED')) {
             errors.push(`requestfailed: ${req.method()} ${req.url()} (${reason})`);
         }
     });
     page.on('response', (res) => {
-        if (res.status() >= 500) {
-            errors.push(`http_${res.status()}: ${res.url()}`);
+        const status = res.status();
+        if (status >= 500) {
+            errors.push(`http_${status}: ${res.url()}`);
+            return;
+        }
+        if (status >= 400 && !consumeExpectedFailure(res.request().method(), res.url(), status)) {
+            errors.push(`unexpected_http_${status}: ${res.request().method()} ${res.url()}`);
         }
     });
-    return errors;
+
+    return {
+        errors,
+        expectHttpFailure(method, urlPattern, status) {
+            expectedHttpFailures.push({ method, urlPattern, status, consumed: false });
+        },
+        assertNoUnexpectedErrors() {
+            const unconsumed = expectedHttpFailures.filter((e) => !e.consumed);
+            expect(unconsumed, 'Expected negative HTTP failures were not observed').toEqual([]);
+            expect(errors, 'Unexpected browser/network errors').toEqual([]);
+        },
+    };
 }
 
 async function assertCleanLayout(page, label) {
@@ -143,6 +181,51 @@ function queryPlayerDbState(email, pullId = null) {
     return JSON.parse(out.trim());
 }
 
+function expireMachineSessionByNonce(nonce) {
+    const dbPath = path.join(process.cwd(), 'database', 'playwright.sqlite');
+    const phpCode = `
+        require 'vendor/autoload.php';
+        $app = require 'bootstrap/app.php';
+        $app->make(Illuminate\\Contracts\\Console\\Kernel::class)->bootstrap();
+        $nonceHash = hash('sha256', strtolower($argv[1]));
+        $session = App\\Models\\MachineSession::where('nonce_hash', $nonceHash)->firstOrFail();
+        // Fixture-only expiry setup: keep status = ISSUED so PullController::prepare() exercises expires_at->isPast()
+        $session->forceFill(['expires_at' => now()->subMinutes(5)])->save();
+        $fresh = $session->fresh();
+        echo json_encode([
+            'id' => $fresh->id,
+            'machine_id' => $fresh->machine_id,
+            'nonce_hash' => $fresh->nonce_hash,
+            'status' => $fresh->status,
+            'expires_at' => $fresh->expires_at->toIso8601String(),
+            'is_past' => $fresh->expires_at->isPast(),
+        ]);
+    `;
+    const out = execFileSync('php', ['-r', phpCode, nonce], {
+        cwd: process.cwd(),
+        env: { ...process.env, DB_CONNECTION: 'sqlite', DB_DATABASE: dbPath },
+        encoding: 'utf8',
+    });
+    return JSON.parse(out.trim());
+}
+
+function getMachineSessionStatus(nonce) {
+    const dbPath = path.join(process.cwd(), 'database', 'playwright.sqlite');
+    const phpCode = `
+        require 'vendor/autoload.php';
+        $app = require 'bootstrap/app.php';
+        $app->make(Illuminate\\Contracts\\Console\\Kernel::class)->bootstrap();
+        $nonceHash = hash('sha256', strtolower($argv[1]));
+        $session = App\\Models\\MachineSession::where('nonce_hash', $nonceHash)->firstOrFail();
+        echo $session->status;
+    `;
+    return execFileSync('php', ['-r', phpCode, nonce], {
+        cwd: process.cwd(),
+        env: { ...process.env, DB_CONNECTION: 'sqlite', DB_DATABASE: dbPath },
+        encoding: 'utf8',
+    }).trim();
+}
+
 async function installTestEthereumProvider(page, { privateKey = TEST_PLAYER_KEY, rejectSign = false } = {}) {
     const account = privateKeyToAccount(privateKey);
 
@@ -187,7 +270,7 @@ async function installTestEthereumProvider(page, { privateKey = TEST_PLAYER_KEY,
 
 test.describe('KapsulChain Player Application Browser E2E', () => {
     test('Scenario 1: Splash, Onboarding, Auth, Dashboard & Profile across viewports (with screenshots)', async ({ page }) => {
-        const errors = attachErrorListeners(page);
+        const monitor = attachErrorListeners(page);
 
         await page.setViewportSize({ width: 390, height: 844 });
         await page.goto('/');
@@ -254,11 +337,11 @@ test.describe('KapsulChain Player Application Browser E2E', () => {
 
         await page.goto('/dashboard');
         await expect(page).toHaveURL(/\/login$/);
-        expect(errors).toEqual([]);
+        monitor.assertNoUnexpectedErrors();
     });
 
     test('Scenario 2: Wallet QRIS & VA UI toggle and payment_details rendering (UI simulation)', async ({ page }) => {
-        const errors = attachErrorListeners(page);
+        const monitor = attachErrorListeners(page);
         await page.setViewportSize({ width: 390, height: 844 });
         const email = `wallet-e2e-${Date.now()}@example.com`;
 
@@ -332,11 +415,11 @@ test.describe('KapsulChain Player Application Browser E2E', () => {
         await expect(page.locator('#pi-va-number')).toContainText('80880000999888');
         await expect(page.locator('#pi-qris-string-box')).toBeHidden();
         await page.screenshot({ path: path.join(SCREENSHOT_DIR, '06-wallet.png') });
-        expect(errors).toEqual([]);
+        monitor.assertNoUnexpectedErrors();
     });
 
     test('Scenario 3 & 4: Full Browser Pull Flow (Signer link -> Scan -> EIP-712 Confirm -> Receipt -> Result -> History -> Audit)', async ({ page, request }) => {
-        const errors = attachErrorListeners(page);
+        const monitor = attachErrorListeners(page);
         await page.setViewportSize({ width: 390, height: 844 });
         await installTestEthereumProvider(page);
 
@@ -353,8 +436,11 @@ test.describe('KapsulChain Player Application Browser E2E', () => {
 
         // Link signer via test MetaMask provider (real personal_sign)
         await page.goto('/profile');
-        await page.locator('#link-signer-btn').click();
-        await expect(page.locator('#signer-success')).toBeVisible({ timeout: 15_000 });
+        await Promise.all([
+            page.waitForNavigation({ waitUntil: 'load', timeout: 15_000 }),
+            page.locator('#link-signer-btn').click(),
+        ]);
+        await expect(page.locator('#linked-signer-address')).toBeVisible({ timeout: 10_000 });
         await page.waitForURL(/\/profile$/);
         await expect(page.locator('#linked-signer-address')).toContainText(testAccount.address.toLowerCase());
 
@@ -417,11 +503,11 @@ test.describe('KapsulChain Player Application Browser E2E', () => {
         await expect(page.locator('#audit-pull-id-display')).toHaveText(pullId);
         await page.screenshot({ path: path.join(SCREENSHOT_DIR, '12-verify.png') });
 
-        expect(errors).toEqual([]);
+        monitor.assertNoUnexpectedErrors();
     });
 
-    test('Scenario 5 (Negative): Malformed, unregistered valid-format, and used nonces + cancelled EIP-712 signature', async ({ page, request }) => {
-        const errors = attachErrorListeners(page, { allowExpected4xx: true });
+    test('Scenario 5 (Negative): Malformed, unregistered, expired, and used nonces + cancelled EIP-712 signature', async ({ page, request }) => {
+        const monitor = attachErrorListeners(page);
         await page.setViewportSize({ width: 390, height: 844 });
         // Distinct Hardhat test-only account #3 so signer does not collide with Scenario 3
         await installTestEthereumProvider(page, {
@@ -440,8 +526,11 @@ test.describe('KapsulChain Player Application Browser E2E', () => {
         seedPlayerBalance(email, 50000);
 
         await page.goto('/profile');
-        await page.locator('#link-signer-btn').click();
-        await expect(page.locator('#signer-success')).toBeVisible({ timeout: 15_000 });
+        await Promise.all([
+            page.waitForNavigation({ waitUntil: 'load', timeout: 15_000 }),
+            page.locator('#link-signer-btn').click(),
+        ]);
+        await expect(page.locator('#linked-signer-address')).toBeVisible({ timeout: 10_000 });
 
         // 1. Malformed machine nonce -> 422 validation error, zero DB side effects
         const beforeInvalid = queryPlayerDbState(email);
@@ -449,6 +538,7 @@ test.describe('KapsulChain Player Application Browser E2E', () => {
         expect(beforeInvalid.reserved_balance).toBe(0);
 
         await page.goto('/pull/confirmation?machine_id=GACHA-001&machine_nonce=invalid-nonce-999&config_version=1');
+        monitor.expectHttpFailure('POST', '/api/v1/pulls/prepare', 422);
         const [malformedRes] = await Promise.all([
             page.waitForResponse((res) => res.url().includes('/api/v1/pulls/prepare') && res.request().method() === 'POST'),
             page.locator('#initiate-pull-btn').click(),
@@ -467,6 +557,7 @@ test.describe('KapsulChain Player Application Browser E2E', () => {
         // 2. Valid-format (0x + 64 hex) but unregistered machine nonce -> 409 NONCE_USED_OR_EXPIRED, zero DB side effects
         const unregisteredNonce = '0x' + 'f'.repeat(64);
         await page.goto(`/pull/confirmation?machine_id=GACHA-001&machine_nonce=${unregisteredNonce}&config_version=1`);
+        monitor.expectHttpFailure('POST', '/api/v1/pulls/prepare', 409);
         const [unregisteredRes] = await Promise.all([
             page.waitForResponse((res) => res.url().includes('/api/v1/pulls/prepare') && res.request().method() === 'POST'),
             page.locator('#initiate-pull-btn').click(),
@@ -483,7 +574,36 @@ test.describe('KapsulChain Player Application Browser E2E', () => {
         expect(afterUnregistered.reserve_ledger_count).toBe(0);
         expect(afterUnregistered.outbox_draw_count).toBe(0);
 
-        // 3. User cancels EIP-712 signature -> Pull stays PREPARED, zero balance reservation, zero outbox draw event
+        // 3. Expired machine nonce (valid issued session with expires_at in past, status remains ISSUED) -> 409 NONCE_USED_OR_EXPIRED
+        const expiredSessionRes = await request.post('http://127.0.0.1:8011/api/v1/device/v1/machines/GACHA-001/sessions', {
+            headers: { 'X-Device-Auth': DEVICE_SECRET },
+        });
+        expect(expiredSessionRes.status()).toBe(201);
+        const expiredNonce = (await expiredSessionRes.json()).nonce;
+        const expiredFixture = expireMachineSessionByNonce(expiredNonce);
+        expect(expiredFixture.status).toBe('ISSUED');
+        expect(expiredFixture.is_past).toBe(true);
+
+        await page.goto(`/pull/confirmation?machine_id=GACHA-001&machine_nonce=${encodeURIComponent(expiredNonce)}&config_version=1`);
+        monitor.expectHttpFailure('POST', '/api/v1/pulls/prepare', 409);
+        const [expiredRes] = await Promise.all([
+            page.waitForResponse((res) => res.url().includes('/api/v1/pulls/prepare') && res.request().method() === 'POST'),
+            page.locator('#initiate-pull-btn').click(),
+        ]);
+        expect(expiredRes.status()).toBe(409);
+        const expiredBody = await expiredRes.json();
+        expect(expiredBody.error?.code).toBe('NONCE_USED_OR_EXPIRED');
+        await expect(page.locator('#pull-error')).toBeVisible({ timeout: 15_000 });
+        expect(getMachineSessionStatus(expiredNonce)).toBe('ISSUED');
+
+        const afterExpired = queryPlayerDbState(email);
+        expect(afterExpired.pulls_count).toBe(0);
+        expect(afterExpired.available_balance).toBe(50000);
+        expect(afterExpired.reserved_balance).toBe(0);
+        expect(afterExpired.reserve_ledger_count).toBe(0);
+        expect(afterExpired.outbox_draw_count).toBe(0);
+
+        // 4. User cancels EIP-712 signature -> Pull stays PREPARED, zero balance reservation, zero outbox draw event
         const sessionRes = await request.post('http://127.0.0.1:8011/api/v1/device/v1/machines/GACHA-001/sessions', {
             headers: { 'X-Device-Auth': DEVICE_SECRET },
         });
@@ -514,8 +634,9 @@ test.describe('KapsulChain Player Application Browser E2E', () => {
         expect(afterCancel.reserve_ledger_count).toBe(0);
         expect(afterCancel.outbox_draw_count).toBe(0);
 
-        // 4. Reusing the already-CLAIMED nonce with a fresh Idempotency-Key -> 409 NONCE_USED_OR_EXPIRED, no 2nd pull
+        // 5. Reusing the already-CLAIMED nonce with a fresh Idempotency-Key -> 409 NONCE_USED_OR_EXPIRED, no 2nd pull
         await page.goto(`/pull/confirmation?machine_id=GACHA-001&machine_nonce=${encodeURIComponent(nonce)}&config_version=1`);
+        monitor.expectHttpFailure('POST', '/api/v1/pulls/prepare', 409);
         const [usedNonceRes] = await Promise.all([
             page.waitForResponse((res) => res.url().includes('/api/v1/pulls/prepare') && res.request().method() === 'POST'),
             page.locator('#initiate-pull-btn').click(),
@@ -532,6 +653,6 @@ test.describe('KapsulChain Player Application Browser E2E', () => {
         expect(afterUsedNonce.reserve_ledger_count).toBe(0);
         expect(afterUsedNonce.outbox_draw_count).toBe(0);
 
-        expect(errors).toEqual([]);
+        monitor.assertNoUnexpectedErrors();
     });
 });
