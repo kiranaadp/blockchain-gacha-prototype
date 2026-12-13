@@ -24,4 +24,7 @@
 _ide_helper.php
 Homestead.json
 Homestead.yaml
+/database/playwright.sqlite
+/tests/e2e/screenshots
+/test-results
 Thumbs.db

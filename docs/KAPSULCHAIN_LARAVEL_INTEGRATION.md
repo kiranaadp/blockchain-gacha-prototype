@@ -222,6 +222,27 @@ Konfigurasi pada `backend/.env` (jangan pernah commit nilai rahasia):
 
 ---
 
+---
+
+## 15. Phase 3 — Full E2E Verification & Cryptographic Validation
+
+### A. Ringkasan Metode & Status Pengujian
+
+| Kategori Pengujian | Status | Ringkasan Bukti |
+| :--- | :--- | :--- |
+| **Cryptographic Signer Ownership (`viem`)** | **PASS** | 10 kasus negatif & replay pada `CryptographicAndTraceabilityTest` (signature salah alamat, 1-char tamper, challenge salah, beda user, beda `chain_id`, beda `signer_address`, format invalid, expired, replay challenge) — seluruhnya ditolak; signature valid (`personal_sign`) berhasil menautkan signer. |
+| **Cryptographic EIP-712 Pull Confirmation (`viem`)** | **PASS** | Validasi typed data domain (`chainId=84532`, `verifyingContract`), penolakan signer salah, field tampered (`pullId`, `machineId`, `configVersion`, `chainId`, `verifyingContract`), malformed signature, expired deadline (`409`), replay confirmation (`409`), serta penerimaan signature valid (`202 RESERVED`). |
+| **Pull ID Traceability (Threat T5)** | **PASS** | Penelusuran satu Pull ID (66 char) dari `POST /api/v1/pulls/prepare` → DB → `/pulls/{id}/receipt` → `/history` → `/pulls/{id}/result` (`RESERVED` / `NOT_STARTED`) → `/verify` & `GET /api/v1/pulls/{id}/audit`. |
+| **Midtrans Webhook Security Fix** | **PASS** | Ditemukan & diperbaiki bug pada `MidtransWebhookController`: sebelumnya tidak memvalidasi field `currency` jika disertakan pada Status API / webhook. Kini mismatch `currency` ditolak (`409 STATUS_MISMATCH`) tanpa mengkredit wallet. |
+| **Midtrans Sandbox Live Charge & Status** | **PASS** | Pengujian live terhadap `api.sandbox.midtrans.com` untuk QRIS (`GCH-QA-QRIS-20261213071724`, `201`, `pending`) dan BCA VA (`GCH-QA-VA-20261213071724`, `201`, `pending`). |
+| **Midtrans Live External Settlement** | **BLOCKED** | Tidak ada simulator pembayaran eksternal otomatis yang melakukan pembayaran nyata hingga `settlement` pada Sandbox; mekanisme settlement & replay 35× teruji otomatis via `Http::fake` di `MidtransIntegrationTest`. |
+| **Browser E2E (Playwright Chromium)** | **PASS** | 3 skenario (`kapsulchain.spec.mjs`) lulus di headless Chromium (`390×844`, `360×800`, `1280×800`), 0 console error, 0 broken image, 0 horizontal overflow, disertai screenshot di `backend/tests/e2e/screenshots/`. Skenario top-up UI memakai `page.route` UI simulation (bukan settlement live). |
+| **Base Sepolia Contract Verification** | **PASS** | Verifikasi RPC `https://sepolia.base.org` mengonfirmasi `chainId = 0x14a34` (`84532`) dan bytecode aktif kontrak `GachaAuditDraw` di `0x9D4b4CcFa2BA944a3291dc2e810aE366A069b281` (`code_len = 31204`). |
+| **Live Testnet VRF Draw Execution** | **BLOCKED** | `RELAYER_PRIVATE_KEY` dan `BACKEND_SIGNER_KEY` belum dikonfigurasi pada `backend/.env` (`False`), sehingga eksekusi `submitDraw` & VRF fulfillment live tidak dijalankan pada tahap ini. |
+| **Physical Hardware ESP32 Dispense** | **NOT TESTED** | Tidak ada perangkat fisik ESP32 & sensor IR yang terhubung pada sesi pengujian ini (MQTT QoS 1 teruji via broker TCP `aedes` di CI/PHPUnit). |
+
+---
+
 ## 14. Menjalankan Aplikasi Secara Lokal
 
 ```powershell

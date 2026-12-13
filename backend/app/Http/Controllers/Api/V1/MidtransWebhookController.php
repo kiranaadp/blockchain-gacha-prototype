@@ -126,9 +126,12 @@ class MidtransWebhookController extends Controller
             ? (string) $providerStatusResp['transaction_id']
             : $order->provider_transaction_id;
 
+        $verifiedCurrency = strtoupper((string) ($providerStatusResp['currency'] ?? $payload['currency'] ?? $order->currency));
+
         if (
             $verifiedOrderId !== $orderId
             || abs((float) $verifiedGross - (float) $order->amount) >= 0.0001
+            || $verifiedCurrency !== strtoupper((string) $order->currency)
         ) {
             $event->forceFill([
                 'signature_valid' => true,
