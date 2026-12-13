@@ -148,6 +148,17 @@
                 <p class="font-body text-[11px] text-on-surface-variant text-center">Pindai QRIS melalui simulator/aplikasi Midtrans Sandbox. Saldo tidak berubah sebelum status settlement.</p>
             </div>
 
+            <div id="pi-qris-string-box" class="hidden p-3 rounded bg-surface-container-low border border-outline-variant flex flex-col gap-2">
+                <div class="flex items-center justify-between gap-2">
+                    <p class="font-label text-[11px] font-semibold text-on-surface-variant uppercase">QRIS Payment String</p>
+                    <button id="pi-copy-qris-btn" type="button" data-copy-text="" data-copy-label="Salin QRIS"
+                            class="min-h-[32px] px-3 rounded bg-primary text-on-primary font-label text-xs font-semibold shrink-0">
+                        Salin QRIS
+                    </button>
+                </div>
+                <p id="pi-qris-string" class="font-mono text-[11px] text-on-surface break-all leading-relaxed select-all">-</p>
+            </div>
+
             <div id="pi-va-box" class="hidden p-3 rounded bg-surface-container-low border border-outline-variant flex items-center justify-between gap-2">
                 <div class="min-w-0">
                     <p id="pi-va-bank" class="font-label text-[11px] font-semibold text-on-surface-variant uppercase">VIRTUAL ACCOUNT</p>
@@ -158,6 +169,8 @@
                     Salin
                 </button>
             </div>
+
+            <div id="pi-missing-instruction" class="hidden p-3 rounded bg-error-container text-on-error-container font-body text-xs"></div>
 
             <div class="flex items-center justify-between text-xs text-on-surface-variant font-body">
                 <span>Batas waktu:</span>

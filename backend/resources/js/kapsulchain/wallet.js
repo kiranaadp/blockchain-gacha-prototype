@@ -17,10 +17,14 @@ export function initWalletPage() {
     const piAmount = document.getElementById('pi-amount');
     const piQrisBox = document.getElementById('pi-qris-box');
     const piQrisImg = document.getElementById('pi-qris-img');
+    const piQrisStringBox = document.getElementById('pi-qris-string-box');
+    const piQrisString = document.getElementById('pi-qris-string');
+    const piCopyQrisBtn = document.getElementById('pi-copy-qris-btn');
     const piVaBox = document.getElementById('pi-va-box');
     const piVaBank = document.getElementById('pi-va-bank');
     const piVaNumber = document.getElementById('pi-va-number');
     const piCopyVaBtn = document.getElementById('pi-copy-va-btn');
+    const piMissingBox = document.getElementById('pi-missing-instruction');
     const piExpires = document.getElementById('pi-expires');
     const piStatusNote = document.getElementById('pi-status-note');
     const piCheckBtn = document.getElementById('pi-check-status-btn');
@@ -61,10 +65,29 @@ export function initWalletPage() {
         });
     });
 
+    function resetInstructionDisplay() {
+        piQrisBox?.classList.add('hidden');
+        piQrisImg?.removeAttribute('src');
+        piQrisStringBox?.classList.add('hidden');
+        if (piQrisString) piQrisString.textContent = '-';
+        piCopyQrisBtn?.setAttribute('data-copy-text', '');
+
+        piVaBox?.classList.add('hidden');
+        if (piVaBank) piVaBank.textContent = 'VIRTUAL ACCOUNT';
+        if (piVaNumber) piVaNumber.textContent = '-';
+        piCopyVaBtn?.setAttribute('data-copy-text', '');
+
+        piMissingBox?.classList.add('hidden');
+        if (piMissingBox) piMissingBox.textContent = '';
+
+        if (piExpires) piExpires.textContent = '-';
+    }
+
     function renderInstruction(data) {
         if (!panel || !data) return;
         activeOrderId = data.order_id;
         panel.classList.remove('hidden');
+        resetInstructionDisplay();
 
         if (piOrderId) piOrderId.textContent = data.order_id || '-';
         if (piAmount) piAmount.textContent = formatIdr(data.amount);
@@ -78,28 +101,50 @@ export function initWalletPage() {
                     : 'inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-warning-container text-on-warning-container font-label text-[11px] font-semibold');
         }
 
-        const qrisUrl = data.qr_code_url || data.qris_url || data.instructions?.qr_code_url || null;
-        const vaNumber = data.va_number || data.instructions?.va_number || null;
-        const vaBank = data.bank_code || data.instructions?.bank || 'VIRTUAL ACCOUNT';
+        const method = String(data.payment_method || '').toLowerCase();
+        const paymentDetails = data.payment_details && typeof data.payment_details === 'object'
+            ? data.payment_details
+            : {};
 
-        if (qrisUrl) {
-            piQrisBox?.classList.remove('hidden');
-            if (piQrisImg) piQrisImg.src = qrisUrl;
-        } else {
-            piQrisBox?.classList.add('hidden');
-        }
+        const qrisUrl = paymentDetails.qr_code_url || null;
+        const qrisString = paymentDetails.qr_string || null;
+        const vaNumber = paymentDetails.va_number || null;
+        const vaBank = paymentDetails.bank_code || data.bank_code || 'VIRTUAL ACCOUNT';
+        const expiresAt = paymentDetails.expires_at || data.expires_at || null;
 
-        if (vaNumber) {
-            piVaBox?.classList.remove('hidden');
-            if (piVaBank) piVaBank.textContent = `${String(vaBank).toUpperCase()} VIRTUAL ACCOUNT`;
-            if (piVaNumber) piVaNumber.textContent = vaNumber;
-            piCopyVaBtn?.setAttribute('data-copy-text', vaNumber);
-        } else {
-            piVaBox?.classList.add('hidden');
+        if (method === 'qris') {
+            if (qrisUrl) {
+                piQrisBox?.classList.remove('hidden');
+                if (piQrisImg) piQrisImg.src = qrisUrl;
+            } else if (qrisString) {
+                piQrisStringBox?.classList.remove('hidden');
+                if (piQrisString) piQrisString.textContent = qrisString;
+                piCopyQrisBtn?.setAttribute('data-copy-text', qrisString);
+            } else if (piMissingBox) {
+                piMissingBox.textContent = 'Instruksi QRIS belum tersedia dari Midtrans. Gunakan tombol Cek Status Pembayaran untuk memuat ulang.';
+                piMissingBox.classList.remove('hidden');
+            }
+        } else if (method === 'va') {
+            if (vaNumber) {
+                piVaBox?.classList.remove('hidden');
+                if (piVaBank) piVaBank.textContent = `${String(vaBank).toUpperCase()} VIRTUAL ACCOUNT`;
+                if (piVaNumber) piVaNumber.textContent = vaNumber;
+                piCopyVaBtn?.setAttribute('data-copy-text', vaNumber);
+            } else if (piMissingBox) {
+                piMissingBox.textContent = 'Nomor Virtual Account belum tersedia dari Midtrans. Gunakan tombol Cek Status Pembayaran untuk memuat ulang.';
+                piMissingBox.classList.remove('hidden');
+            }
         }
 
         if (piExpires) {
-            piExpires.textContent = data.expires_at ? new Date(data.expires_at).toLocaleString('id-ID') : '-';
+            if (!expiresAt) {
+                piExpires.textContent = '-';
+            } else {
+                const parsed = new Date(expiresAt);
+                piExpires.textContent = Number.isNaN(parsed.getTime())
+                    ? String(expiresAt)
+                    : parsed.toLocaleString('id-ID');
+            }
         }
 
         if (piStatusNote) {
@@ -107,6 +152,8 @@ export function initWalletPage() {
                 piStatusNote.textContent = 'Pembayaran telah terverifikasi settlement oleh backend. Saldo wallet sudah diperbarui.';
             } else if (['EXPIRED', 'FAILED', 'CANCELLED'].includes(status)) {
                 piStatusNote.textContent = `Order berstatus ${status}. Silakan buat instruksi pembayaran baru.`;
+            } else if (status === 'UNKNOWN_PROVIDER_STATE') {
+                piStatusNote.textContent = 'Status order pada penyedia pembayaran belum pasti (UNKNOWN_PROVIDER_STATE). Ketuk Cek Status Pembayaran untuk rekonsiliasi.';
             } else {
                 piStatusNote.textContent = 'Menunggu konfirmasi settlement dari Midtrans melalui webhook/verifikasi backend. Saldo belum berubah.';
             }

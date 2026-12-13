@@ -48,6 +48,11 @@ jobs:
       - name: Install backend Composer dependencies
         working-directory: backend
         run: composer install --no-interaction --prefer-dist
+      - name: Install backend frontend dependencies and build Vite assets
+        working-directory: backend
+        run: |
+          npm ci
+          npm run build
       - name: Prepare backend .env and run PHPUnit
         working-directory: backend
         run: |

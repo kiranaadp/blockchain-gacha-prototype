@@ -184,23 +184,37 @@ Konfigurasi pada `backend/.env` (jangan pernah commit nilai rahasia):
 
 ---
 
-## 12. Hasil Pengujian & Build Aktual
+## 12. Perbaikan Regresi CI Vite Manifest & Parsing Midtrans
 
-- **Vite Production Build** (`npm --prefix backend run build`): **Berhasil** (`980ms`)
-  - `public/build/assets/kapsulchain-e8NoZkKd.css` (`55.45 kB` / gzip `12.60 kB`)
-  - `public/build/assets/app-CgfJpsLg.js` (`25.48 kB` / gzip `8.22 kB`)
-- **PHPUnit Existing Suite** (`php backend/vendor/bin/phpunit -c backend/phpunit.xml --testdox`): **24 passed** (seluruh tes lama lulus).
-- **PHPUnit New Integration Suite** (`PlayerAppIntegrationTest`): **6 passed, 60 assertions** (`1.08s`):
-  - Public pages render without authentication
-  - Protected player pages redirect guests to login
-  - Web register dashboard and logout flow
-  - Pull and topup history apis are authenticated and isolated
-  - Receipt and result enforce ownership and preserve full pull id
-  - Public audit distinguishes pending fulfilled invalid not found and refunded
+### A. Perbaikan CI GitHub Actions (Vite Manifest)
+- **Penyebab Kegagalan**: Layout Blade `layouts/player.blade.php` memuat `@vite(['resources/css/kapsulchain.css', 'resources/js/kapsulchain/app.js'])`, namun job `backend` pada `.github/workflows/ci.yml` sebelumnya menjalankan PHPUnit tanpa membangun aset frontend terlebih dahulu sehingga muncul `ViteManifestNotFoundException` (`backend/public/build/manifest.json` tidak ditemukan).
+- **Perbaikan**: Menambahkan langkah `Install backend frontend dependencies and build Vite assets` (`npm ci && npm run build` di direktori `backend/`) pada `.github/workflows/ci.yml` setelah `composer install` dan sebelum `Prepare backend .env and run PHPUnit`.
+
+### B. Parsing Kanonis Respons Midtrans (`data.payment_details`)
+- **Struktur Respons Backend (`TopupController::serializeOrder`)**:
+  - **QRIS**: `data.payment_details.qr_code_url`, `data.payment_details.qr_string`, `data.payment_details.expires_at`.
+  - **Virtual Account**: `data.payment_details.bank_code`, `data.payment_details.va_number`, `data.payment_details.expires_at`.
+- **Perbaikan Frontend (`wallet.js` & `wallet.blade.php`)**:
+  - `renderInstruction(data)` kini memanggil `resetInstructionDisplay()` di awal untuk mencegah kebocoran instruksi/gambar QRIS/VA/expiry dari order sebelumnya.
+  - **QRIS**: menampilkan gambar dari `payment_details.qr_code_url`; jika tidak tersedia tetapi `payment_details.qr_string` ada, menampilkan teks QRIS (`#pi-qris-string-box`) beserta tombol **Salin QRIS**; jika keduanya kosong, menampilkan pesan error `#pi-missing-instruction`.
+  - **Virtual Account**: membaca `payment_details.bank_code` (fallback `data.bank_code`), `payment_details.va_number`, dan tombol salin penuh; jika nomor VA belum tersedia, menampilkan `#pi-missing-instruction`.
+  - Status otoritatif (`PENDING`, `SETTLED`, `EXPIRED`, `FAILED`, `CANCELLED`, `UNKNOWN_PROVIDER_STATE`) tetap berasal dari backend/webhook Midtrans.
 
 ---
 
-## 13. Menjalankan Aplikasi Secara Lokal
+## 13. Hasil Pengujian & Build Aktual
+
+- **Vite Production Build** (`npm --prefix backend ci && npm --prefix backend run build`): **Berhasil** (`818ms`)
+  - Menghasilkan `backend/public/build/manifest.json` (`2.21 kB`)
+  - `public/build/assets/kapsulchain-uFNlR4uW.css` (`55.48 kB` / gzip `12.60 kB`)
+  - `public/build/assets/app-vEW9S0dW.js` (`26.71 kB` / gzip `8.53 kB`)
+- **PHPUnit Full Suite** (`php backend/artisan optimize:clear && php backend/vendor/bin/phpunit -c backend/phpunit.xml --testdox`): **OK (32 tests, 500 assertions)** (`28.20s`), termasuk 2 regression test baru pada `MidtransIntegrationTest`:
+  - `test_qris_response_exposes_canonical_payment_details_with_qr_string_and_expiry`
+  - `test_va_response_exposes_canonical_payment_details_with_bank_code_va_number_and_expiry`
+
+---
+
+## 14. Menjalankan Aplikasi Secara Lokal
 
 ```powershell
 # 1. Masuk ke folder backend

@@ -508,4 +508,108 @@ class MidtransIntegrationTest extends TestCase
             ->assertJsonPath('data.status', 'PENDING')
             ->assertJsonPath('data.payment_details.va_number', '98811223344');
     }
+
+    public function test_qris_response_exposes_canonical_payment_details_with_qr_string_and_expiry(): void
+    {
+        $ownerToken = $this->registerUser('qris-owner@example.com');
+        $otherToken = $this->registerUser('qris-other@example.com');
+
+        Http::fake([
+            'https://api.sandbox.midtrans.com/v2/charge' => Http::response([
+                'status_code' => '201',
+                'transaction_id' => 'mid-tx-qris-canonical',
+                'transaction_status' => 'pending',
+                'expiry_time' => '2026-12-13 15:00:00',
+                'qr_string' => '00020101021226620014ID.CO.GOPAY.WWW01189360091431234567890215MID1234567890120303UME51440014ID.CO.QRIS.WWW0215ID10200000000010303UME5204581253033605405200005802ID5911KAPSULCHAIN6007JAKARTA61051219062070703A016304ABCD',
+                'actions' => [
+                    [
+                        'name' => 'generate-qr-code-v2',
+                        'method' => 'GET',
+                        'url' => 'https://api.sandbox.midtrans.com/v2/qris/qr-canonical-001',
+                    ],
+                ],
+            ], 201),
+        ]);
+
+        $res = $this->withToken($ownerToken)
+            ->withHeader('Idempotency-Key', 'topup-qris-canonical-001')
+            ->postJson('/api/v1/topups', [
+                'amount' => 20000,
+                'payment_method' => 'qris',
+            ]);
+
+        $res->assertStatus(201)
+            ->assertJsonPath('data.payment_method', 'qris')
+            ->assertJsonPath('data.status', 'PENDING')
+            ->assertJsonPath('data.payment_details.qr_code_url', 'https://api.sandbox.midtrans.com/v2/qris/qr-canonical-001')
+            ->assertJsonPath('data.payment_details.expires_at', '2026-12-13 15:00:00');
+
+        $this->assertNotEmpty($res->json('data.order_id'));
+        $this->assertStringStartsWith('00020101', (string) $res->json('data.payment_details.qr_string'));
+
+        $orderId = (string) $res->json('data.order_id');
+
+        $this->withToken($ownerToken)
+            ->getJson("/api/v1/topups/{$orderId}")
+            ->assertOk()
+            ->assertJsonPath('data.order_id', $orderId)
+            ->assertJsonPath('data.payment_details.qr_code_url', 'https://api.sandbox.midtrans.com/v2/qris/qr-canonical-001')
+            ->assertJsonPath('data.payment_details.expires_at', '2026-12-13 15:00:00');
+
+        $this->app['auth']->forgetGuards();
+        $this->withToken($otherToken)
+            ->getJson("/api/v1/topups/{$orderId}")
+            ->assertStatus(403)
+            ->assertJsonPath('error.code', 'NOT_AUTHORIZED');
+    }
+
+    public function test_va_response_exposes_canonical_payment_details_with_bank_code_va_number_and_expiry(): void
+    {
+        $ownerToken = $this->registerUser('va-owner@example.com');
+        $otherToken = $this->registerUser('va-other@example.com');
+
+        Http::fake([
+            'https://api.sandbox.midtrans.com/v2/charge' => Http::response([
+                'status_code' => '201',
+                'transaction_id' => 'mid-tx-va-canonical',
+                'transaction_status' => 'pending',
+                'expiry_time' => '2026-12-13 16:00:00',
+                'va_numbers' => [
+                    ['bank' => 'bni', 'va_number' => '9881234567890123'],
+                ],
+            ], 201),
+        ]);
+
+        $res = $this->withToken($ownerToken)
+            ->withHeader('Idempotency-Key', 'topup-va-canonical-001')
+            ->postJson('/api/v1/topups', [
+                'amount' => 50000,
+                'payment_method' => 'va',
+                'bank_code' => 'bni',
+            ]);
+
+        $res->assertStatus(201)
+            ->assertJsonPath('data.payment_method', 'va')
+            ->assertJsonPath('data.status', 'PENDING')
+            ->assertJsonPath('data.payment_details.bank_code', 'bni')
+            ->assertJsonPath('data.payment_details.va_number', '9881234567890123')
+            ->assertJsonPath('data.payment_details.expires_at', '2026-12-13 16:00:00');
+
+        $orderId = (string) $res->json('data.order_id');
+        $this->assertNotEmpty($orderId);
+
+        $this->withToken($ownerToken)
+            ->getJson("/api/v1/topups/{$orderId}")
+            ->assertOk()
+            ->assertJsonPath('data.order_id', $orderId)
+            ->assertJsonPath('data.payment_details.bank_code', 'bni')
+            ->assertJsonPath('data.payment_details.va_number', '9881234567890123')
+            ->assertJsonPath('data.payment_details.expires_at', '2026-12-13 16:00:00');
+
+        $this->app['auth']->forgetGuards();
+        $this->withToken($otherToken)
+            ->getJson("/api/v1/topups/{$orderId}")
+            ->assertStatus(403)
+            ->assertJsonPath('error.code', 'NOT_AUTHORIZED');
+    }
 }
