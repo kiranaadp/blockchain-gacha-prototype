@@ -202,7 +202,9 @@ Konfigurasi pada `backend/.env` (jangan pernah commit nilai rahasia):
 
 ---
 
-## 13. Hasil Pengujian & Build Aktual
+## 13. Hasil Pengujian & Build Aktual *(Historical Status — Phase 2)*
+
+> **Catatan Historis**: Bagian ini mencatat kondisi pengujian pada saat Phase 2 selesai. Untuk status verifikasi terkini yang menjadi baseline penelitian, lihat [docs/VERIFICATION_EVIDENCE.md](./VERIFICATION_EVIDENCE.md) dan bagian Ringkasan Status Verifikasi Terbaru di bawah.
 
 - **Vite Production Build** (`npm --prefix backend run build`): **Berhasil** (`415ms`)
   - Menghasilkan `backend/public/build/manifest.json` (`2.21 kB`)
@@ -224,7 +226,9 @@ Konfigurasi pada `backend/.env` (jangan pernah commit nilai rahasia):
 
 ---
 
-## 15. Phase 3 — Full E2E Verification & Cryptographic Validation
+## 15. Phase 3 — Full E2E Verification & Cryptographic Validation *(Historical Status — Phase 3)*
+
+> **Catatan Historis**: Status `BLOCKED` pada Midtrans Live External Settlement dan Live Testnet VRF Draw pada tabel di bawah mencerminkan kondisi saat Phase 3 awal sebelum eksperimen Phase 3.3.1 dan Phase 3.3.2 dijalankan. Lihat [docs/VERIFICATION_EVIDENCE.md](./VERIFICATION_EVIDENCE.md) untuk status terkini.
 
 ### A. Ringkasan Metode & Status Pengujian
 
@@ -245,7 +249,9 @@ Konfigurasi pada `backend/.env` (jangan pernah commit nilai rahasia):
 
 ---
 
-## 16. Phase 3.1 — E2E CI Integration & Remaining Verification
+## 16. Phase 3.1 — E2E CI Integration & Remaining Verification *(Historical Status — Phase 3.1)*
+
+> **Catatan Historis**: Bagian ini mencatat integrasi awal Playwright ke CI pada Phase 3.1 sebelum pembaruan Phase 3.3.x. Lihat [docs/VERIFICATION_EVIDENCE.md](./VERIFICATION_EVIDENCE.md) untuk baseline CI dan evidence terkini.
 
 ### A. Integrasi Playwright ke GitHub Actions
 - **Perubahan `.github/workflows/ci.yml`**: Pada job `backend` (setelah `PHPUnit`), ditambahkan langkah:
@@ -268,6 +274,23 @@ Konfigurasi pada `backend/.env` (jangan pernah commit nilai rahasia):
 | **Midtrans Live Settlement** | **BLOCKED** | Charge QRIS & VA live Sandbox berhasil (`201 PENDING`), namun tidak ada simulator settlement eksternal otomatis. |
 | **Live Testnet VRF Draw** | **BLOCKED** | `RELAYER_PRIVATE_KEY` & `BACKEND_SIGNER_KEY` testnet belum dikonfigurasi pada `backend/.env`. |
 | **Physical ESP32 Hardware** | **NOT TESTED** | Tidak ada perangkat fisik ESP32 terhubung. |
+
+---
+
+---
+
+## 17. Ringkasan Status Verifikasi Terbaru
+
+Untuk rincian lengkap evidence penelitian, hash transaksi, serta baseline CI (`Run #17` & `Run #18`), rujuk dokumen utama [docs/VERIFICATION_EVIDENCE.md](./VERIFICATION_EVIDENCE.md).
+
+| Komponen | Status |
+| :--- | :--- |
+| Midtrans BCA VA Sandbox Settlement | **COMPLETED** |
+| Midtrans QRIS Sandbox Settlement | **BLOCKED** |
+| Midtrans Signature Verification Hardening | **COMPLETED** |
+| Browser-to-Base-Sepolia VRF | **COMPLETED — DOCUMENTED EVIDENCE** |
+| Physical ESP32 Dispensing | **NOT TESTED** |
+| Usability Evaluation | **NOT TESTED** |
 
 ---
 

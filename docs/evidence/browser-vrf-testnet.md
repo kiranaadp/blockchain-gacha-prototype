@@ -2,7 +2,7 @@
 
 ## 1. Ringkasan Status
 - **Base Sepolia Contract & RPC Verification**: **PASS**
-- **Browser-to-Blockchain End-to-End Live VRF**: **COMPLETED** (Chromium + injected EIP-1193 secp256k1 test wallet → Laravel MySQL → `ViemBlockchainRelayer` → Base Sepolia `GachaAuditDraw` → Chainlink VRF v2.5 → Public Audit)
+- **Browser-to-Blockchain End-to-End Live VRF**: **COMPLETED — DOCUMENTED EVIDENCE** (Chromium + injected EIP-1193 secp256k1 test wallet, bukan interaksi GUI MetaMask → Laravel MySQL → `ViemBlockchainRelayer` → Base Sepolia `GachaAuditDraw` → Chainlink VRF v2.5 → Public Audit)
 - **Physical ESP32 Dispense (`DISPENSED`) & Usability Testing**: **NOT TESTED** (`dispense_job.status = PREPARED`, `wallet.reserved_balance = 10000`)
 
 ## 2. Kondisi Infrastruktur yang Terverifikasi
@@ -35,4 +35,5 @@
 
 ## 4. Pemisahan Status & Batasan
 - **Browser Wallet**: Penandatanganan dilakukan melalui Chromium dengan *injected EIP-1193 provider* (`window.ethereum`) berbasis kunci uji secp256k1 (`0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266`), bukan interaksi manual ekstensi MetaMask GUI.
+- **Pemisahan dari Pembayaran Midtrans**: Saldo `Rp10.000` pada eksperimen ini disuntikkan sebagai *test fixture* dan bukan berasal dari transaksi BCA VA `GCH-20261213-PNDOPLD4`. Eksperimen Midtrans BCA VA dan VRF ini merupakan dua eksperimen terpisah (belum dibuktikan sebagai satu alur *payment-to-draw* terintegrasi).
 - **Physical Hardware**: Keberhasilan undian VRF (`FULFILLED`) hanya membuktikan pengacakan dan konfigurasi hadiah on-chain; pengeluaran kapsul fisik (`DISPENSED`) pada ESP32 + sensor IR tetap berstatus `NOT TESTED`.

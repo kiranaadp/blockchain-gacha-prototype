@@ -189,12 +189,20 @@ Selain tes mock/unit, harness broker TCP Aedes (`iot/mqtt-e2e/qos1-broker-harnes
 ## 6. Automated Browser E2E & Negative Transaction Verification
 
 ### A. Ringkasan Eksekusi CI & Pengujian Terkini
-- **Commit Baseline CI**: `7297b420143c19e7216719086e785dbb6c7ee24b` (`Phase 3.3.4: harden Midtrans webhook signature key precedence and validate CI`)
-- **GitHub Actions Run Terakhir Terverifikasi**: [`49112795070`](https://github.com/kiranaadp/blockchain-gacha-prototype/actions/runs/49112795070) (Run #17, `completed — success` pada seluruh 3 job):
+- **Run #17 — Baseline Implementasi (Phase 3.3.4)**:
+  - **Commit**: `7297b420143c19e7216719086e785dbb6c7ee24b` (`Phase 3.3.4: harden Midtrans webhook signature key precedence and validate CI`)
+  - **Workflow**: [`49112795070`](https://github.com/kiranaadp/blockchain-gacha-prototype/actions/runs/49112795070) (`completed — success`, `3/3 jobs SUCCESS`)
+  - **Artifact**: `playwright-e2e-artifacts` (Artifact ID `16675464034`, `704.787 bytes`)
+- **Run #18 — Validasi Dokumentasi (Phase 3.3.5)**:
+  - **Commit**: `97d9db42963e2b99f8f5e0a75c8bebd71904762e` (`Phase 3.3.5: synchronize final verification evidence and audit documentation`)
+  - **Workflow**: [`49113941933`](https://github.com/kiranaadp/blockchain-gacha-prototype/actions/runs/49113941933) (`completed — success`, `3/3 jobs SUCCESS`)
+  - **Artifact**: `playwright-e2e-artifacts` (Artifact ID `16675439782`, `702.564 bytes`)
+  - **Catatan**: Run #18 memvalidasi repository setelah perubahan dokumentasi Phase 3.3.5 dan bukan pengujian langsung eksperimen manual Midtrans maupun VRF.
+- **Rincian Job pada Run #17 & Run #18**:
   - `Smart Contracts (Hardhat 3 + TypeScript)`: `completed — success` (`20 passing: 11 solidity, 9 nodejs`)
   - `Backend Laravel + Real TCP MQTT Broker`: `completed — success` (Vite production build + PHPUnit `41 tests, 631 assertions` + Playwright Browser E2E `4 passed` + artifact upload `playwright-e2e-artifacts`)
   - `IoT ESP32 Firmware Build (PlatformIO) & MQTT QoS 1 Self-Test`: `completed — success` (`pio run` `[SUCCESS]` & `qos1-broker-harness.mjs --self-test` `passed: true`, `qos1_message_count: 8`)
-- **Artefak Workflow**: `playwright-e2e-artifacts` (Artifact ID `16675464034`, `704.787 bytes`) berisi screenshot halaman pemain dan `test-results` dari Playwright (bukan bukti settlement Midtrans, transaksi blockchain, maupun pengujian perangkat fisik).
+  - *(Artifact Playwright berisi screenshot halaman pemain dan `test-results` dari Playwright, bukan bukti settlement Midtrans, transaksi blockchain, maupun pengujian perangkat fisik.)*
 
 ### B. Pemisahan Jenis Pengujian & Status Komponen
 
@@ -207,7 +215,7 @@ Selain tes mock/unit, harness broker TCP Aedes (`iot/mqtt-e2e/qos1-broker-harnes
 | **PlatformIO firmware build** | **PASS** | `pio run` (`[SUCCESS]`) pada CI Run #17 (bukan pengujian perangkat fisik). |
 | **Midtrans BCA VA Sandbox settlement** | **COMPLETED** | Order `GCH-20261213-PNDOPLD4` (`Rp10.000`) terverifikasi `SETTLED` via simulator resmi + webhook HTTPS, `TOPUP_CREDIT` 1×, replay 2× aman (detail di Bagian 7). |
 | **Midtrans QRIS Sandbox settlement** | **BLOCKED** | Charge `201 pending` & webhook `pending`/`expire` berhasil, tetapi simulator QRIS Midtrans mengembalikan `"Transaction is unsuccessful."` (detail di Bagian 7). |
-| **Browser-to-Base-Sepolia VRF experiment** | **COMPLETED — documented evidence** | Pull ID `0x61826b91999746345e5058d50e6f4828f5f32a92409c90fca07a08fa900c0ef0` terverifikasi `FULFILLED` menggunakan *injected EIP-1193 test wallet* dan saldo *test fixture* terpisah dari eksperimen BCA VA (detail di Bagian 8; bukti terdokumentasi di repository, bukan verifikasi independen via explorer). |
+| **Browser-to-Base-Sepolia VRF experiment** | **COMPLETED — DOCUMENTED EVIDENCE** | Pull ID `0x61826b91999746345e5058d50e6f4828f5f32a92409c90fca07a08fa900c0ef0` terverifikasi `FULFILLED` menggunakan *injected EIP-1193 test wallet* dan saldo *test fixture* terpisah dari eksperimen BCA VA (detail di Bagian 8; bukti terdokumentasi di repository, bukan verifikasi independen via explorer). |
 | **Physical ESP32 dispensing** | **NOT TESTED** | Setelah VRF `FULFILLED`, `dispense_job` tetap berstatus `PREPARED` dengan `reserved_balance = Rp10.000`; aktuator motor dan sensor IR fisik belum diuji. |
 | **Usability evaluation with participants** | **NOT TESTED** | Belum ada evaluasi usability dengan peserta (tidak ada nilai SUS, jumlah responden, maupun wawancara; ditetapkan sebagai *future work*). |
 
@@ -264,3 +272,47 @@ Untuk seluruh empat skenario nonce di atas, verifikasi SQLite memastikan `availa
   - **Random Word & Prize ID**: `0x43e4a33374cfd01ea6e6788b1d2d910f2c77bbe8756f32c1181fbec238a17a35` / `0x9a8bfde2c7e3b3ba38c642f362cf7c08467e722902f42e727db5d263b3a4382d`.
   - **Public Audit & On-Chain Cross-Check**: `/verify?pullId=...` (tanpa login) dan `GET /api/v1/pulls/{pull_id}/audit` (`HTTP 200`) cocok 100% dengan `getDraw(pullId)` pada Base Sepolia (`status = 2`, `FULFILLED`).
 - **Pemisahan Status & Batasan**: Penandatanganan browser menggunakan *injected EIP-1193 provider* berbasis kunci uji secp256k1 dan saldo test fixture `Rp10.000`; `dispense_job.status` tetap `PREPARED` (`reserved_balance = 10000`). Pengujian board ESP32 fisik, motor aktuator, sensor IR (`DISPENSED`), serta usability evaluation tetap berstatus `NOT TESTED`. Detail lengkap tersedia pada [docs/evidence/browser-vrf-testnet.md](./evidence/browser-vrf-testnet.md).
+
+---
+
+## Research Baseline Freeze
+
+Bagian ini membekukan kondisi repository sebagai dasar revisi naskah paper penelitian KapsulChain.
+
+### A. Repository Reference
+- **Repository URL**: `https://github.com/kiranaadp/blockchain-gacha-prototype.git`
+- **Branch Utama**: `main`
+- **Baseline Implementasi & CI**: Commit [`7297b420143c19e7216719086e785dbb6c7ee24b`](https://github.com/kiranaadp/blockchain-gacha-prototype/commit/7297b420143c19e7216719086e785dbb6c7ee24b) (Phase 3.3.4)
+- **Baseline Dokumentasi Phase 3.3.5**: Commit [`97d9db42963e2b99f8f5e0a75c8bebd71904762e`](https://github.com/kiranaadp/blockchain-gacha-prototype/commit/97d9db42963e2b99f8f5e0a75c8bebd71904762e)
+- **Tanggal Baseline**: 13 Desember 2026
+
+### B. Verified Automated CI
+- **Run #17 (Validasi Implementasi Phase 3.3.4)**: [`49112795070`](https://github.com/kiranaadp/blockchain-gacha-prototype/actions/runs/49112795070) (`completed — success`, `3/3 jobs SUCCESS`, artifact `16675464034`, `704.787 bytes`).
+- **Run #18 (Validasi Dokumentasi Phase 3.3.5)**: [`49113941933`](https://github.com/kiranaadp/blockchain-gacha-prototype/actions/runs/49113941933) (`completed — success`, `3/3 jobs SUCCESS`, artifact `16675439782`, `702.564 bytes`).
+- **Hasil Seluruh Job**:
+  - Smart Contracts (`hardhat test`): `20 passing` (`11 solidity`, `9 nodejs`) + Hardhat build & TypeScript typecheck.
+  - Backend Laravel (`phpunit`): `41 tests, 631 assertions` + Vite production build.
+  - Playwright Browser E2E (`npm run test:e2e`): `4 passed`.
+  - PlatformIO Firmware Build (`pio run`): `[SUCCESS]`.
+  - MQTT QoS 1 Self-Test (`qos1-broker-harness.mjs --self-test`): `passed: true`, `qos1_message_count: 8`.
+
+### C. Manual Experiment Evidence
+- **Midtrans BCA VA Sandbox**: **COMPLETED** (`GCH-20261213-PNDOPLD4`, `Rp10.000`, Sandbox bukan uang sungguhan; `PENDING` → `SETTLED`, 1× `TOPUP_CREDIT`, 2× replay aman).
+- **Midtrans QRIS Sandbox**: **BLOCKED** (charge & webhook `pending`/`expire` berhasil, namun simulator QRIS Midtrans mengembalikan `"Transaction is unsuccessful."`).
+- **Browser-to-Base-Sepolia VRF**: **COMPLETED — DOCUMENTED EVIDENCE** (`Pull ID: 0x61826b91999746345e5058d50e6f4828f5f32a92409c90fca07a08fa900c0ef0`, Chainlink VRF v2.5 di Base Sepolia Chain ID `84532`, `FULFILLED`, menggunakan *injected EIP-1193 test wallet* dan saldo *test fixture* `Rp10.000`).
+
+### D. Research Limitations
+- **Physical ESP32 Dispensing**: **`NOT TESTED`** (`draw_status = FULFILLED`, `dispense_job.status = PREPARED`, `reserved_balance = Rp10.000`; ESP32 fisik, aktuator motor, dan sensor IR belum diuji).
+- **Usability Evaluation**: **`NOT TESTED`** (belum ada responden, nilai SUS, kuesioner, maupun wawancara; dicatat sebagai *future work*).
+- **End-to-End Payment-to-Draw Integration**: Belum dibuktikan sebagai satu rangkaian terintegrasi dari settlement pembayaran Midtrans menuju eksekusi VRF pada akun dan transaksi yang sama.
+
+### E. Research Scope
+Evidence pada baseline ini mendukung:
+- Implementasi prototipe sistem gacha hybrid (Laravel 13 + MySQL ledger + Smart Contract + ESP32 firmware).
+- Transparansi catatan undian dan *traceability* menggunakan Pull ID (66 karakter) dari aplikasi pemain hingga catatan audit.
+- Verifikasi catatan melalui endpoint & halaman **Public Audit** (`/verify`, `GET /api/v1/pulls/{pull_id}/audit`) untuk memitigasi risiko operator menyembunyikan atau memanipulasi hasil (Threat T5).
+- Penggunaan **EIP-712 Dual-Signature Authorization** (pemain + backend) sebelum pengiriman transaksi on-chain.
+- Pengacakan dan pemenuhan draw menggunakan **Chainlink VRF v2.5** pada jaringan **Base Sepolia**.
+- Keamanan settlement dan *idempotency* webhook **Midtrans** (berbasis `MIDTRANS_SIGNATURE_SECRET_KEY` dengan prioritas ketat, evidence Sandbox BCA VA, serta automated tests).
+
+Baseline ini **tidak** mengklaim keberhasilan pengeluaran kapsul fisik maupun efektivitas usability karena kedua aspek tersebut belum diuji.
