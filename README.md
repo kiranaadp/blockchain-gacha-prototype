@@ -13,12 +13,12 @@ blockchain-gacha-prototype/
 ```
 
 > **Bukti Pengujian & CI Terbaru**:
-> - **Commit Terverifikasi CI**: `55101ec6123d6c6cd50eaf6fa06a575e049468ae`
-> - **GitHub Actions CI**: [Run #49111800149](https://github.com/kiranaadp/blockchain-gacha-prototype/actions/runs/49111800149) (Run #16, `3/3 jobs SUCCESS`)
-> - **Smart Contracts (`hardhat test`)**: `20 tests passing` (`11 solidity`, `9 nodejs`)
-> - **Backend Laravel (`phpunit`)**: `40 tests, 612 assertions` pada CI Run #16 (`41 tests, 631 assertions` lokal setelah hardening prioritas `MIDTRANS_SIGNATURE_SECRET_KEY` dan `MIDTRANS_ALLOW_SERVER_KEY_WEBHOOK_FALLBACK=false` pada Phase 3.3.4)
-> - **Playwright Browser E2E (`npm run test:e2e`)**: `4 tests passed` (bagian dari pipeline GitHub Actions CI; mencakup skenario negatif *malformed*, *unregistered*, *expired*, dan *used machine nonce* serta pembatalan tanda tangan EIP-712; screenshot & hasil uji tersedia pada workflow artifact `playwright-e2e-artifacts` ID `16675024368`, `702.952 bytes`)
-> - **IoT ESP32 & MQTT (CI)**: PlatformIO firmware build (`pio run`) dan MQTT QoS 1 broker self-test (`passed: true`) berhasil
+> - **Commit Terverifikasi CI**: `7297b420143c19e7216719086e785dbb6c7ee24b` (`Phase 3.3.4: harden Midtrans webhook signature key precedence and validate CI`)
+> - **GitHub Actions CI**: [Run #49112795070](https://github.com/kiranaadp/blockchain-gacha-prototype/actions/runs/49112795070) (Run #17, `completed — success`, `3/3 jobs SUCCESS`)
+> - **Smart Contracts (`hardhat test`)**: `20 tests passing` (`11 solidity`, `9 nodejs`), Hardhat build & TypeScript typecheck berhasil
+> - **Backend Laravel (`phpunit`)**: `41 tests, 631 assertions`, Vite production build berhasil, dan roundtrip broker TCP MQTT riil tercakup dalam pengujian backend
+> - **Playwright Browser E2E (`npm run test:e2e`)**: `4 tests passed` (bagian dari pipeline GitHub Actions CI; mencakup skenario negatif *malformed*, *unregistered*, *expired*, dan *used machine nonce* serta pembatalan tanda tangan EIP-712; screenshot & hasil uji tersedia pada workflow artifact `playwright-e2e-artifacts` ID `16675464034`, `704.787 bytes` — **bukan** bukti settlement Midtrans, transaksi blockchain, maupun pengujian perangkat fisik)
+> - **IoT ESP32 & MQTT (CI)**: PlatformIO firmware build (`pio run`, status `[SUCCESS]`) dan MQTT QoS 1 broker self-test (`passed: true`, `qos1_message_count: 8`) berhasil
 >
 > **Eksperimen Manual Sandbox & Testnet (Terpisah dari CI)**:
 > - **Midtrans Sandbox (BCA VA vs QRIS)**: BCA Virtual Account Sandbox `GCH-20261213-PNDOPLD4` (`Rp10.000`) telah berhasil melalui proses settlement via simulator resmi, webhook terverifikasi, `PaymentOrder` berubah `PENDING` → `SETTLED`, wallet menerima satu kali kredit `Rp10.000`, dan pengiriman ulang webhook tidak menghasilkan kredit ganda. Metode **QRIS** masih berstatus `BLOCKED` karena simulator mengembalikan `"Transaction is unsuccessful."` — detail di [docs/evidence/midtrans-sandbox-settlement.md](./docs/evidence/midtrans-sandbox-settlement.md).

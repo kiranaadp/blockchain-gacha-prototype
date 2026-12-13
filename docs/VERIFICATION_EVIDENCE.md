@@ -189,22 +189,22 @@ Selain tes mock/unit, harness broker TCP Aedes (`iot/mqtt-e2e/qos1-broker-harnes
 ## 6. Automated Browser E2E & Negative Transaction Verification
 
 ### A. Ringkasan Eksekusi CI & Pengujian Terkini
-- **Commit Baseline CI**: `55101ec6123d6c6cd50eaf6fa06a575e049468ae` (Phase 3.3.3)
-- **GitHub Actions Run Terakhir Terverifikasi**: [`49111800149`](https://github.com/kiranaadp/blockchain-gacha-prototype/actions/runs/49111800149) (Run #16, `completed — success` pada seluruh 3 job):
+- **Commit Baseline CI**: `7297b420143c19e7216719086e785dbb6c7ee24b` (`Phase 3.3.4: harden Midtrans webhook signature key precedence and validate CI`)
+- **GitHub Actions Run Terakhir Terverifikasi**: [`49112795070`](https://github.com/kiranaadp/blockchain-gacha-prototype/actions/runs/49112795070) (Run #17, `completed — success` pada seluruh 3 job):
   - `Smart Contracts (Hardhat 3 + TypeScript)`: `completed — success` (`20 passing: 11 solidity, 9 nodejs`)
-  - `Backend Laravel + Real TCP MQTT Broker`: `completed — success` (Vite production build + PHPUnit `40 tests, 612 assertions` pada Run #16 + Playwright Browser E2E `4 passed` + artifact upload `playwright-e2e-artifacts`)
-  - `IoT ESP32 Firmware Build (PlatformIO) & MQTT QoS 1 Self-Test`: `completed — success` (`pio run` & `qos1-broker-harness.mjs --self-test` `passed: true`)
-- **Artefak Workflow**: `playwright-e2e-artifacts` (Artifact ID `16675024368`, `702.952 bytes`) berisi screenshot halaman pemain dan `test-results` dari Playwright.
+  - `Backend Laravel + Real TCP MQTT Broker`: `completed — success` (Vite production build + PHPUnit `41 tests, 631 assertions` + Playwright Browser E2E `4 passed` + artifact upload `playwright-e2e-artifacts`)
+  - `IoT ESP32 Firmware Build (PlatformIO) & MQTT QoS 1 Self-Test`: `completed — success` (`pio run` `[SUCCESS]` & `qos1-broker-harness.mjs --self-test` `passed: true`, `qos1_message_count: 8`)
+- **Artefak Workflow**: `playwright-e2e-artifacts` (Artifact ID `16675464034`, `704.787 bytes`) berisi screenshot halaman pemain dan `test-results` dari Playwright (bukan bukti settlement Midtrans, transaksi blockchain, maupun pengujian perangkat fisik).
 
 ### B. Pemisahan Jenis Pengujian & Status Komponen
 
 | Komponen | Status | Cakupan & Catatan Bukti |
 | :--- | :--- | :--- |
-| **Smart Contract automated tests** | **PASS** | `20 passing` (`11 solidity`, `9 nodejs`) pada CI Run #16 — termasuk Timelock 300s, fuzz prize mapping, dan kompatibilitas dual-signature `relayer-cli.mjs`. |
-| **Backend automated tests (PHPUnit)** | **PASS** | `40 tests, 612 assertions` pada CI Run #16 (`41 tests, 631 assertions` lokal setelah hardening prioritas `MIDTRANS_SIGNATURE_SECRET_KEY` & `MIDTRANS_ALLOW_SERVER_KEY_WEBHOOK_FALLBACK=false` pada Phase 3.3.4). |
-| **Playwright tests (`kapsulchain.spec.mjs`)** | **PASS** | `4 passed` pada CI Run #16 (Chromium headless `390×844`, `360×800`, `1280×800`, termasuk negative nonce & EIP-712 cancellation). |
-| **MQTT QoS 1 self-test** | **PASS** | `qos1-broker-harness.mjs --self-test` (`passed: true`) pada CI Run #16. |
-| **PlatformIO firmware build** | **PASS** | `pio run` sukses pada CI Run #16 (bukan pengujian perangkat fisik). |
+| **Smart Contract automated tests** | **PASS** | `20 passing` (`11 solidity`, `9 nodejs`) pada CI Run #17 — termasuk Timelock 300s, fuzz prize mapping, dan kompatibilitas dual-signature `relayer-cli.mjs`. |
+| **Backend automated tests (PHPUnit)** | **PASS** | `41 tests, 631 assertions` pada CI Run #17 — termasuk matriks 10 skenario prioritas `MIDTRANS_SIGNATURE_SECRET_KEY`, `MIDTRANS_ALLOW_SERVER_KEY_WEBHOOK_FALLBACK=false`, replay 35×, dan wallet ledger. |
+| **Playwright tests (`kapsulchain.spec.mjs`)** | **PASS** | `4 passed` pada CI Run #17 (Chromium headless `390×844`, `360×800`, `1280×800`, termasuk negative nonce & EIP-712 cancellation). |
+| **MQTT QoS 1 self-test** | **PASS** | `qos1-broker-harness.mjs --self-test` (`passed: true`, `qos1_message_count: 8`) pada CI Run #17. |
+| **PlatformIO firmware build** | **PASS** | `pio run` (`[SUCCESS]`) pada CI Run #17 (bukan pengujian perangkat fisik). |
 | **Midtrans BCA VA Sandbox settlement** | **COMPLETED** | Order `GCH-20261213-PNDOPLD4` (`Rp10.000`) terverifikasi `SETTLED` via simulator resmi + webhook HTTPS, `TOPUP_CREDIT` 1×, replay 2× aman (detail di Bagian 7). |
 | **Midtrans QRIS Sandbox settlement** | **BLOCKED** | Charge `201 pending` & webhook `pending`/`expire` berhasil, tetapi simulator QRIS Midtrans mengembalikan `"Transaction is unsuccessful."` (detail di Bagian 7). |
 | **Browser-to-Base-Sepolia VRF experiment** | **COMPLETED — documented evidence** | Pull ID `0x61826b91999746345e5058d50e6f4828f5f32a92409c90fca07a08fa900c0ef0` terverifikasi `FULFILLED` menggunakan *injected EIP-1193 test wallet* dan saldo *test fixture* terpisah dari eksperimen BCA VA (detail di Bagian 8; bukti terdokumentasi di repository, bukan verifikasi independen via explorer). |
@@ -241,13 +241,19 @@ Untuk seluruh empat skenario nonce di atas, verifikasi SQLite memastikan `availa
   - **Settlement & Webhook**: Diselesaikan via simulator resmi BCA VA (`simulator.sandbox.midtrans.com/bca/va/index`), webhook `settlement` diterima melalui HTTPS tunnel sementara ke `POST /api/v1/webhooks/midtrans` (`PaymentWebhookEvent` ID `4`: `signature_valid = true`, `status_api_verified = true`, `processing_status = PROCESSED`, `processed_at = 2026-12-13T11:55:26Z`).
   - **Order & Wallet Credit**: `PaymentOrder.local_status` berubah `PENDING` → **`SETTLED`** (`provider_status = settlement`); `WalletLedger` mencatat tepat `1` entri `TOPUP_CREDIT` (`idempotency_key: topup:GCH-20261213-PNDOPLD4`); saldo `Wallet` (`id = 9`) bertambah **`Rp0` → `Rp10.000`**.
   - **Duplicate Webhook Replay**: 2× replay payload settlement asli mengembalikan HTTP `200` (`already_processed = true`), saldo tetap `Rp10.000`, dan `TOPUP_CREDIT` tetap `1`.
+- **Midtrans Signature Verification Hardening (Phase 3.3.4)**:
+  1. `MIDTRANS_SIGNATURE_SECRET_KEY` merupakan credential utama untuk validasi webhook (`SHA512(order_id + status_code + gross_amount + key)`).
+  2. Ketika `MIDTRANS_SIGNATURE_SECRET_KEY` terkonfigurasi, `MIDTRANS_WEBHOOK_SERVER_KEY` dan `MIDTRANS_SERVER_KEY` ditolak (`HTTP 403`).
+  3. `MIDTRANS_WEBHOOK_SERVER_KEY` hanya dipakai sebagai *deprecated legacy fallback* apabila `MIDTRANS_SIGNATURE_SECRET_KEY` kosong.
+  4. `MIDTRANS_SERVER_KEY` hanya dipakai sebagai fallback webhook apabila kedua kunci di atas kosong dan `MIDTRANS_ALLOW_SERVER_KEY_WEBHOOK_FALLBACK=true` (default `false`).
+  5. `MIDTRANS_SERVER_KEY` tetap digunakan untuk autentikasi Core API Midtrans (`POST /v2/charge`, `GET /v2/{order_id}/status`).
 - **Detail Lengkap**: Lihat [docs/evidence/midtrans-sandbox-settlement.md](./evidence/midtrans-sandbox-settlement.md).
 
 ---
 
 ## 8. Browser-to-Blockchain Live VRF Verification
 
-- **Status**: **COMPLETED** (Browser Chromium + *injected EIP-1193 secp256k1 test wallet* → Laravel MySQL → Relayer → Base Sepolia `GachaAuditDraw` → Chainlink VRF v2.5 → Public Audit)
+- **Status**: **COMPLETED — DOCUMENTED EVIDENCE** (Browser Chromium + *injected EIP-1193 secp256k1 test wallet*, bukan interaksi GUI MetaMask → Laravel MySQL → Relayer → Base Sepolia `GachaAuditDraw` → Chainlink VRF v2.5 → Public Audit)
 - **Bukti Eksekusi Live (13 Desember 2026)**:
   - **Contract & Network**: Base Sepolia (`84532`), `GachaAuditDraw` `0x9D4b4CcFa2BA944a3291dc2e810aE366A069b281`, `activeConfigVersion = 1`.
   - **Pull ID**: `0x61826b91999746345e5058d50e6f4828f5f32a92409c90fca07a08fa900c0ef0`
