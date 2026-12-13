@@ -189,12 +189,12 @@ Selain tes mock/unit, harness broker TCP Aedes (`iot/mqtt-e2e/qos1-broker-harnes
 ## 6. Automated Browser E2E & Negative Transaction Verification
 
 ### A. Ringkasan Eksekusi CI & Pengujian Terkini
-- **Commit Baseline**: `6569e560826b3894adef52c9fabcce05e8c3428b` (Phase 3.2.1)
-- **GitHub Actions Run Terakhir Terverifikasi**: [`49090058327`](https://github.com/kiranaadp/blockchain-gacha-prototype/actions/runs/49090058327) (`completed — success` pada seluruh 3 job):
+- **Commit Baseline**: `171d48f650f8b2012fa7d2c29a6189848f998ad0` (Phase 3.2.2)
+- **GitHub Actions Run Terakhir Terverifikasi**: [`49091660173`](https://github.com/kiranaadp/blockchain-gacha-prototype/actions/runs/49091660173) (`completed — success` pada seluruh 3 job):
   - `Smart Contracts (Hardhat 3 + TypeScript)`: `completed — success` (`20 passing: 11 solidity, 9 nodejs`)
   - `Backend Laravel + Real TCP MQTT Broker`: `completed — success` (Vite production build + PHPUnit `38 tests, 600 assertions` + Playwright Browser E2E `4 passed` + artifact upload `playwright-e2e-artifacts`)
   - `IoT ESP32 Firmware Build (PlatformIO) & MQTT QoS 1 Self-Test`: `completed — success` (`pio run` & `qos1-broker-harness.mjs --self-test` `passed: true`)
-- **Artefak Workflow**: `playwright-e2e-artifacts` (`705.192 bytes`) berisi 13 screenshot halaman pemain (`01-splash.png` s.d. `13-profile.png` pada viewport `390×844`) dan `test-results` dari Playwright.
+- **Artefak Workflow**: `playwright-e2e-artifacts` (Artifact ID `16666881811`, `702.660 bytes`) berisi 13 screenshot halaman pemain (`01-splash.png` s.d. `13-profile.png` pada viewport `390×844`) dan `test-results` dari Playwright.
 
 ### B. Pemisahan Jenis Pengujian & Cakupan Skenario
 
@@ -217,10 +217,12 @@ Selain tes mock/unit, harness broker TCP Aedes (`iot/mqtt-e2e/qos1-broker-harnes
 
 Hasil pengujian otomatis pada Scenario 5 (`backend/tests/e2e/kapsulchain.spec.mjs`) dengan allowlist error listener ketat per-request `(method, urlPattern, status)` terhadap SQLite terisolasi (`backend/database/playwright.sqlite`):
 
-| Test Case | HTTP Response | Machine Session Condition | Database Side Effect | Result |
-| :--- | :--- | :--- | :--- | :--- |
-| Malformed nonce (`invalid-nonce-999`) | `422` (Laravel Validation Error) | Tidak mencapai pemeriksaan session | `pulls_count = 0`, `available_balance = 50000`, `reserved_balance = 0`, `PULL_RESERVE = 0`, `SUBMIT_DRAW_ONCHAIN = 0` | **PASS** |
-| Unregistered nonce (`0x` + 64 `f`) | `409` (`NONCE_USED_OR_EXPIRED`) | Session tidak ditemukan | `pulls_count = 0`, `available_balance = 50000`, `reserved_balance = 0`, `PULL_RESERVE = 0`, `SUBMIT_DRAW_ONCHAIN = 0` | **PASS** |
-| Expired nonce (fixture `expires_at` lampau) | `409` (`NONCE_USED_OR_EXPIRED`) | `ISSUED`, tetapi `expires_at` lampau | `pulls_count = 0`, `available_balance = 50000`, `reserved_balance = 0`, `PULL_RESERVE = 0`, `SUBMIT_DRAW_ONCHAIN = 0` | **PASS** |
-| Signature cancellation (`code: 4001`) | `201` pada `prepare`; tidak ada `confirm` | Pull `PREPARED` (`session` jadi `CLAIMED`) | `target_pull_status = PREPARED`, `available_balance = 50000`, `reserved_balance = 0`, `PULL_RESERVE = 0`, `SUBMIT_DRAW_ONCHAIN = 0` | **PASS** |
-| Used nonce (reuse nonce sesi `CLAIMED`) | `409` (`NONCE_USED_OR_EXPIRED`) | Status bukan `ISSUED` (`CLAIMED`) | `pulls_count` tetap `1` (tidak ada pull ke-2), `available_balance = 50000`, `reserved_balance = 0`, `PULL_RESERVE = 0`, `SUBMIT_DRAW_ONCHAIN = 0` | **PASS** |
+| Test Case | HTTP Response | Kondisi Machine Session | Hasil |
+| :--- | :--- | :--- | :--- |
+| Malformed nonce | `422` | Tidak mencapai pemeriksaan session | **PASS** |
+| Unregistered nonce | `409` | Session tidak ditemukan | **PASS** |
+| Used nonce | `409` | Status `CLAIMED` | **PASS** |
+| Expired nonce | `409` | `ISSUED`, tetapi `expires_at` lampau | **PASS** |
+| EIP-712 cancellation | Tidak ada `confirm` | Pull tetap `PREPARED` | **PASS** |
+
+Untuk seluruh empat skenario nonce di atas, verifikasi SQLite memastikan `available_balance = 50000` (tidak berubah), `reserved_balance = 0`, tidak ada Pull baru yang tidak sah, `PULL_RESERVE = 0`, dan `SUBMIT_DRAW_ONCHAIN = 0`. Untuk pembatalan EIP-712 (`code: 4001`), Pull tercatat sebagai `PREPARED`, tetapi saldo belum direservasi (`available_balance = 50000`, `reserved_balance = 0`, `PULL_RESERVE = 0`, `SUBMIT_DRAW_ONCHAIN = 0`) dan proses `confirm` belum dilakukan (status `PREPARED` **bukan** transaksi draw yang berhasil).

@@ -18,6 +18,7 @@ fs.mkdirSync(SCREENSHOT_DIR, { recursive: true });
 function attachErrorListeners(page) {
     const errors = [];
     const expectedHttpFailures = [];
+    const expectedConsoleResourceCounts = new Map();
 
     const consumeExpectedFailure = (method, url, status) => {
         const idx = expectedHttpFailures.findIndex(
@@ -28,6 +29,10 @@ function attachErrorListeners(page) {
         );
         if (idx !== -1) {
             expectedHttpFailures[idx].consumed = true;
+            expectedConsoleResourceCounts.set(
+                status,
+                (expectedConsoleResourceCounts.get(status) || 0) + 1,
+            );
             return true;
         }
         return false;
@@ -37,16 +42,18 @@ function attachErrorListeners(page) {
     page.on('console', (msg) => {
         if (msg.type() !== 'error') return;
         const text = msg.text();
-        const locUrl = msg.location()?.url || '';
-        const match = text.match(/status of (\d{3})/);
+        // Browser emits "Failed to load resource: the server responded with a status of <CODE>"
+        // after page.on('response') has already verified the exact (method, urlPattern, status) match.
+        const match = text.match(/^Failed to load resource: the server responded with a status of (\d{3})\b/);
         if (match) {
             const status = Number(match[1]);
-            const matchedAllow = expectedHttpFailures.some(
-                (entry) => entry.status === status && locUrl.includes(entry.urlPattern),
-            );
-            if (matchedAllow) return;
+            const remaining = expectedConsoleResourceCounts.get(status) || 0;
+            if (remaining > 0) {
+                expectedConsoleResourceCounts.set(status, remaining - 1);
+                return;
+            }
         }
-        errors.push(`console.error: ${text} (${locUrl})`);
+        errors.push(`console.error: ${text}`);
     });
     page.on('requestfailed', (req) => {
         const reason = req.failure()?.errorText || 'unknown';
@@ -57,7 +64,7 @@ function attachErrorListeners(page) {
     page.on('response', (res) => {
         const status = res.status();
         if (status >= 500) {
-            errors.push(`http_${status}: ${res.url()}`);
+            errors.push(`http_${status}: ${res.request().method()} ${res.url()}`);
             return;
         }
         if (status >= 400 && !consumeExpectedFailure(res.request().method(), res.url(), status)) {

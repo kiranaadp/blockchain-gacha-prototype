@@ -13,11 +13,12 @@ blockchain-gacha-prototype/
 ```
 
 > **Bukti Pengujian & CI Terbaru**:
+> - **Commit Terverifikasi**: `171d48f650f8b2012fa7d2c29a6189848f998ad0`
+> - **GitHub Actions CI**: [Run #49091660173](https://github.com/kiranaadp/blockchain-gacha-prototype/actions/runs/49091660173) (`3/3 jobs SUCCESS`)
 > - **Smart Contracts (`hardhat test`)**: `20 tests passing` (`11 solidity`, `9 nodejs`)
 > - **Backend Laravel (`phpunit`)**: `38 tests, 600 assertions`
-> - **Browser E2E (`playwright test`)**: `4 tests passed` (bagian dari pipeline GitHub Actions CI; screenshot & test results diunggah sebagai workflow artifacts `playwright-e2e-artifacts`)
+> - **Playwright Browser E2E (`npm run test:e2e`)**: `4 tests passed` (bagian dari pipeline GitHub Actions CI; mencakup skenario negatif *malformed*, *unregistered*, *expired*, dan *used machine nonce* serta pembatalan tanda tangan EIP-712; screenshot & hasil uji tersedia pada workflow artifact `playwright-e2e-artifacts` ID `16666881811`, `702.660 bytes`)
 > - **IoT ESP32 & MQTT**: PlatformIO firmware build (`pio run`) di CI dan MQTT QoS 1 broker self-test (`passed: true`) berhasil
-> - **GitHub Actions CI Run (Baseline Terverifikasi)**: [Run #49090058327](https://github.com/kiranaadp/blockchain-gacha-prototype/actions/runs/49090058327) (`3/3 jobs success` pada commit `6569e56`; revisi Phase 3.2.2 menambahkan cakupan *expired nonce* + allowlist error listener ketat dan siap dijalankan pada push berikutnya)
 >
 > Lihat [docs/VERIFICATION_EVIDENCE.md](./docs/VERIFICATION_EVIDENCE.md) untuk rincian bukti transaksi testnet Base Sepolia, verifikasi kriptografi, serta batasan pengujian, dan [docs/KAPSULCHAIN_LARAVEL_INTEGRATION.md](./docs/KAPSULCHAIN_LARAVEL_INTEGRATION.md) untuk dokumentasi aplikasi pemain Laravel 13.
 
