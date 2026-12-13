@@ -189,24 +189,27 @@ Selain tes mock/unit, harness broker TCP Aedes (`iot/mqtt-e2e/qos1-broker-harnes
 ## 6. Automated Browser E2E & Negative Transaction Verification
 
 ### A. Ringkasan Eksekusi CI & Pengujian Terkini
-- **Commit Baseline**: `e6959de3434af73ceb1a9f9a57ef3fa006c9780c` (Phase 3.2.3)
-- **GitHub Actions Run Terakhir Terverifikasi**: [`49093507168`](https://github.com/kiranaadp/blockchain-gacha-prototype/actions/runs/49093507168) (`completed — success` pada seluruh 3 job):
+- **Commit Baseline CI**: `11784d2ea5f3cce9a4ebd1ba031aef13658de341` (Phase 3.3.2)
+- **GitHub Actions Run Terakhir Terverifikasi**: [`49110127323`](https://github.com/kiranaadp/blockchain-gacha-prototype/actions/runs/49110127323) (Run #15, `completed — success` pada seluruh 3 job; Run #14 [`49108112772`](https://github.com/kiranaadp/blockchain-gacha-prototype/actions/runs/49108112772) pada commit `da6d82a` juga `completed — success`):
   - `Smart Contracts (Hardhat 3 + TypeScript)`: `completed — success` (`20 passing: 11 solidity, 9 nodejs`)
-  - `Backend Laravel + Real TCP MQTT Broker`: `completed — success` (Vite production build + PHPUnit `38 tests, 600 assertions` + Playwright Browser E2E `4 passed` + artifact upload `playwright-e2e-artifacts`)
+  - `Backend Laravel + Real TCP MQTT Broker`: `completed — success` (Vite production build + PHPUnit `39 tests, 606 assertions` pada Run #15 + Playwright Browser E2E `4 passed` + artifact upload `playwright-e2e-artifacts`)
   - `IoT ESP32 Firmware Build (PlatformIO) & MQTT QoS 1 Self-Test`: `completed — success` (`pio run` & `qos1-broker-harness.mjs --self-test` `passed: true`)
-- **Artefak Workflow**: `playwright-e2e-artifacts` (Artifact ID `16667717053`, `704.575 bytes`) berisi 13 screenshot halaman pemain (`01-splash.png` s.d. `13-profile.png` pada viewport `390×844`) dan `test-results` dari Playwright.
+- **Artefak Workflow**: `playwright-e2e-artifacts` (Artifact ID `16674651646`, `703.590 bytes`) berisi screenshot halaman pemain dan `test-results` dari Playwright.
 
-### B. Pemisahan Jenis Pengujian & Cakupan Skenario
+### B. Pemisahan Jenis Pengujian & Status Komponen
 
-| Kategori Pengujian | Status | Cakupan & Catatan Bukti |
+| Komponen | Status | Cakupan & Catatan Bukti |
 | :--- | :--- | :--- |
-| **Automated Unit & Integration Tests (PHPUnit)** | **PASS** | `38 tests, 600 assertions` — mencakup autentikasi session, ledger integer IDR, kriptografi `viem` aktual (10 kasus negatif signer & EIP-712), traceability Pull ID, keamanan webhook Midtrans (`Http::fake`), dan MQTT QoS 1 (`aedes`). |
-| **Automated Smart Contract Tests (Hardhat)** | **PASS** | `20 passing` (`11 solidity`, `9 nodejs`) — termasuk Timelock 300s, fuzz prize mapping, dan kompatibilitas dual-signature `relayer-cli.mjs`. |
-| **Browser E2E dengan Test Wallet (`kapsulchain.spec.mjs`)** | **PASS** | `4 passed` pada Chromium headless (`390×844`, `360×800`, `1280×800`): (1) Splash/Onboarding/Auth/Dashboard/Profile/Logout, (3 & 4) Signer link (`personal_sign`) → Device Session → Scan QR → Pull Confirm (`eth_signTypedData_v4`) → `RESERVED` → Receipt → Result → History → Public Verify, (5) Negative tests. **Catatan**: Tidak mengeksekusi transaksi VRF on-chain live. |
-| **UI Simulation (`page.route` pada Wallet E2E)** | **PASS (UI Only)** | Skenario 2 memverifikasi tampilan QRIS `qr_string` fallback, BCA VA, tombol salin, dan reset instruksi lama memakai `page.route`. **Bukan** bukti settlement Midtrans sungguhan. |
-| **Live Midtrans Sandbox API (`charge` & `status`)** | **PASS (Pending Only)** | QRIS (`GCH-QA-QRIS-20261213071724`) & BCA VA (`GCH-QA-VA-20261213071724`) terverifikasi `201 pending` via `api.sandbox.midtrans.com`. Live external settlement via simulator pembayaran berstatus **BLOCKED**. |
-| **Live VRF Testnet via Browser App** | **BLOCKED** | `RELAYER_PRIVATE_KEY` & `BACKEND_SIGNER_KEY` belum terkonfigurasi pada `backend/.env` untuk alur aplikasi browser (bukti VRF live terpisah tercatat di Bagian 4C). |
-| **Physical Hardware Testing (ESP32 + IR Sensor)** | **NOT TESTED** | Build firmware `pio run` lulus di CI, namun pengujian aktuator motor dan sensor IR pada board ESP32 fisik belum dilakukan. |
+| **Smart Contract automated tests** | **PASS** | `20 passing` (`11 solidity`, `9 nodejs`) pada CI Run #15 — termasuk Timelock 300s, fuzz prize mapping, dan kompatibilitas dual-signature `relayer-cli.mjs`. |
+| **Backend automated tests (PHPUnit)** | **PASS** | `39 tests, 606 assertions` pada CI Run #15 (`40 tests` lokal setelah penambahan uji fallback `MIDTRANS_SIGNATURE_SECRET_KEY` pada Phase 3.3.3). |
+| **Playwright tests (`kapsulchain.spec.mjs`)** | **PASS** | `4 passed` pada CI Run #15 (Chromium headless `390×844`, `360×800`, `1280×800`, termasuk negative nonce & EIP-712 cancellation). |
+| **MQTT QoS 1 self-test** | **PASS** | `qos1-broker-harness.mjs --self-test` (`passed: true`) pada CI Run #15. |
+| **PlatformIO firmware build** | **PASS** | `pio run` sukses pada CI Run #15 (bukan pengujian perangkat fisik). |
+| **Midtrans BCA VA Sandbox settlement** | **COMPLETED** | Order `GCH-20261213-PNDOPLD4` (`Rp10.000`) terverifikasi `SETTLED` via simulator resmi + webhook HTTPS, `TOPUP_CREDIT` 1×, replay 2× aman (detail di Bagian 7). |
+| **Midtrans QRIS Sandbox settlement** | **BLOCKED** | Charge `201 pending` & webhook `pending`/`expire` berhasil, tetapi simulator QRIS Midtrans mengembalikan `"Transaction is unsuccessful."` (detail di Bagian 7). |
+| **Browser-to-Base-Sepolia VRF experiment** | **COMPLETED — documented evidence** | Pull ID `0x61826b91999746345e5058d50e6f4828f5f32a92409c90fca07a08fa900c0ef0` terverifikasi `FULFILLED` menggunakan *injected EIP-1193 test wallet* dan saldo *test fixture* terpisah dari eksperimen BCA VA (detail di Bagian 8; bukti terdokumentasi di repository, bukan verifikasi independen via explorer). |
+| **Physical ESP32 dispensing** | **NOT TESTED** | Setelah VRF `FULFILLED`, `dispense_job` tetap berstatus `PREPARED` dengan `reserved_balance = Rp10.000`; aktuator motor dan sensor IR fisik belum diuji. |
+| **Usability evaluation with participants** | **NOT TESTED** | Belum ada evaluasi usability dengan peserta (tidak ada nilai SUS, jumlah responden, maupun wawancara; ditetapkan sebagai *future work*). |
 
 ### C. Verifikasi Negatif Transaksi & Validasi Machine Nonce (Database-Verified di SQLite Terisolasi)
 `PullController::prepare()` membedakan empat kondisi kegagalan nonce secara teknis:

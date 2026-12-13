@@ -13,14 +13,17 @@ blockchain-gacha-prototype/
 ```
 
 > **Bukti Pengujian & CI Terbaru**:
-> - **Commit Terverifikasi**: `e6959de3434af73ceb1a9f9a57ef3fa006c9780c`
-> - **GitHub Actions CI**: [Run #49093507168](https://github.com/kiranaadp/blockchain-gacha-prototype/actions/runs/49093507168) (`3/3 jobs SUCCESS`)
+> - **Commit Terverifikasi CI**: `11784d2ea5f3cce9a4ebd1ba031aef13658de341`
+> - **GitHub Actions CI**: [Run #49110127323](https://github.com/kiranaadp/blockchain-gacha-prototype/actions/runs/49110127323) (Run #15, `3/3 jobs SUCCESS`; Run #14 [49108112772](https://github.com/kiranaadp/blockchain-gacha-prototype/actions/runs/49108112772) juga `3/3 jobs SUCCESS`)
 > - **Smart Contracts (`hardhat test`)**: `20 tests passing` (`11 solidity`, `9 nodejs`)
-> - **Backend Laravel (`phpunit`)**: `39 tests, 606 assertions`
-> - **Playwright Browser E2E (`npm run test:e2e`)**: `4 tests passed` (bagian dari pipeline GitHub Actions CI; mencakup skenario negatif *malformed*, *unregistered*, *expired*, dan *used machine nonce* serta pembatalan tanda tangan EIP-712; screenshot & hasil uji tersedia pada workflow artifact `playwright-e2e-artifacts` ID `16667717053`, `704.575 bytes`)
-> - **Midtrans Sandbox Live Settlement**: BCA VA `GCH-20261213-PNDOPLD4` (`Rp10.000`) terverifikasi `SETTLED` via simulator resmi + webhook HTTPS (`TOPUP_CREDIT` 1×, replay aman); QRIS simulator berstatus `BLOCKED` (`"Transaction is unsuccessful."`) — detail di [docs/evidence/midtrans-sandbox-settlement.md](./docs/evidence/midtrans-sandbox-settlement.md)
-> - **Browser-to-Blockchain Live VRF (Base Sepolia)**: Pull ID `0x61826b91999746345e5058d50e6f4828f5f32a92409c90fca07a08fa900c0ef0` terverifikasi `FULFILLED` end-to-end (`requestTx: 0x2a2ad503...`, `fulfillTx: 0x2987d67c...`) dan cocok 100% pada `/verify` & `getDraw()` — detail di [docs/evidence/browser-vrf-testnet.md](./docs/evidence/browser-vrf-testnet.md)
-> - **IoT ESP32 & MQTT**: PlatformIO firmware build (`pio run`) di CI dan MQTT QoS 1 broker self-test (`passed: true`) berhasil
+> - **Backend Laravel (`phpunit`)**: `39 tests, 606 assertions` pada CI Run #15 (`40 tests` lokal setelah penambahan uji fallback `MIDTRANS_SIGNATURE_SECRET_KEY` pada Phase 3.3.3)
+> - **Playwright Browser E2E (`npm run test:e2e`)**: `4 tests passed` (bagian dari pipeline GitHub Actions CI; mencakup skenario negatif *malformed*, *unregistered*, *expired*, dan *used machine nonce* serta pembatalan tanda tangan EIP-712; screenshot & hasil uji tersedia pada workflow artifact `playwright-e2e-artifacts` ID `16674651646`, `703.590 bytes`)
+> - **IoT ESP32 & MQTT (CI)**: PlatformIO firmware build (`pio run`) dan MQTT QoS 1 broker self-test (`passed: true`) berhasil
+>
+> **Eksperimen Manual Sandbox & Testnet (Terpisah dari CI)**:
+> - **Midtrans Sandbox (BCA VA vs QRIS)**: BCA Virtual Account Sandbox `GCH-20261213-PNDOPLD4` (`Rp10.000`) telah berhasil melalui proses settlement via simulator resmi, webhook terverifikasi, `PaymentOrder` berubah `PENDING` → `SETTLED`, wallet menerima satu kali kredit `Rp10.000`, dan pengiriman ulang webhook tidak menghasilkan kredit ganda. Metode **QRIS** masih berstatus `BLOCKED` karena simulator mengembalikan `"Transaction is unsuccessful."` — detail di [docs/evidence/midtrans-sandbox-settlement.md](./docs/evidence/midtrans-sandbox-settlement.md).
+> - **Blockchain & VRF (Base Sepolia)**: Eksperimen browser-to-Base-Sepolia VRF (`Pull ID: 0x61826b91999746345e5058d50e6f4828f5f32a92409c90fca07a08fa900c0ef0`, `requestTx: 0x2a2ad503...`, `fulfillTx: 0x2987d67c...`) didokumentasikan sebagai berhasil (`FULFILLED`) dengan *injected EIP-1193 provider* menggunakan test wallet (bukan ekstensi MetaMask GUI) dan saldo *test fixture* yang disuntikkan terpisah. Eksperimen BCA VA dan eksperimen VRF ini merupakan **dua eksperimen terpisah** (bukan satu alur end-to-end terintegrasi) — detail di [docs/evidence/browser-vrf-testnet.md](./docs/evidence/browser-vrf-testnet.md).
+> - **Batasan Penelitian**: Pengeluaran fisik perangkat ESP32 (`DISPENSED`) dan evaluasi usability dengan partisipan (`NOT TESTED`) belum dilakukan; VRF `FULFILLED` (`dispense_job = PREPARED`, `reserved_balance = Rp10.000`) tidak sama dengan pengeluaran fisik.
 >
 > Lihat [docs/VERIFICATION_EVIDENCE.md](./docs/VERIFICATION_EVIDENCE.md) untuk rincian bukti transaksi testnet Base Sepolia, verifikasi kriptografi, serta batasan pengujian, dan [docs/KAPSULCHAIN_LARAVEL_INTEGRATION.md](./docs/KAPSULCHAIN_LARAVEL_INTEGRATION.md) untuk dokumentasi aplikasi pemain Laravel 13.
 

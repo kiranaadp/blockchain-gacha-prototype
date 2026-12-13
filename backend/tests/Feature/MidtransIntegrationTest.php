@@ -649,7 +649,8 @@ class MidtransIntegrationTest extends TestCase
             ->assertStatus(201)
             ->json('data.order_id');
 
-        Config::set('services.midtrans.webhook_server_key', 'Mid-server-WEBHOOK-SIGNING-KEY');
+        Config::set('services.midtrans.signature_secret_key', 'Mid-sig-SECRET-KEY-2026');
+        Config::set('services.midtrans.webhook_server_key', 'Mid-server-LEGACY-WEBHOOK-KEY');
 
         // Invalid signature stores 26-char REJECTED_INVALID_SIGNATURE cleanly
         $this->postJson('/api/v1/webhooks/midtrans', [
@@ -665,8 +666,8 @@ class MidtransIntegrationTest extends TestCase
             'processing_status' => 'REJECTED_INVALID_SIGNATURE',
         ]);
 
-        // Valid webhook signed with webhook_server_key settles order & credits wallet once
-        $validSig = hash('sha512', $orderId.'20010000.00Mid-server-WEBHOOK-SIGNING-KEY');
+        // Valid webhook signed with MIDTRANS_SIGNATURE_SECRET_KEY settles order & credits wallet once
+        $validSig = hash('sha512', $orderId.'20010000.00Mid-sig-SECRET-KEY-2026');
         $this->postJson('/api/v1/webhooks/midtrans', [
             'order_id' => $orderId,
             'status_code' => '200',
@@ -674,6 +675,65 @@ class MidtransIntegrationTest extends TestCase
             'currency' => 'IDR',
             'transaction_status' => 'settlement',
             'signature_key' => $validSig,
+        ])->assertOk()->assertJsonPath('data.status', 'SETTLED');
+    }
+
+    public function test_webhook_supports_deprecated_webhook_server_key_fallback_while_core_api_uses_server_key(): void
+    {
+        $token = $this->registerUser('legacy-fallback@example.com');
+
+        Config::set('services.midtrans.server_key', 'SB-Mid-server-CORE-API-KEY');
+        Config::set('services.midtrans.signature_secret_key', '');
+        Config::set('services.midtrans.webhook_server_key', 'Mid-server-LEGACY-ONLY');
+
+        $expectedAuth = 'Basic '.base64_encode('SB-Mid-server-CORE-API-KEY:');
+
+        Http::fake([
+            'https://api.sandbox.midtrans.com/v2/charge' => function ($request) use ($expectedAuth) {
+                $this->assertSame($expectedAuth, $request->header('Authorization')[0] ?? null);
+
+                return Http::response([
+                    'status_code' => '201',
+                    'transaction_id' => 'mid-tx-legacy-001',
+                    'transaction_status' => 'pending',
+                    'expiry_time' => '2026-12-14 18:00:00',
+                    'va_numbers' => [['bank' => 'bca', 'va_number' => '23808111222444']],
+                ], 201);
+            },
+            'https://api.sandbox.midtrans.com/v2/*/status' => function ($request) use ($expectedAuth) {
+                $this->assertSame($expectedAuth, $request->header('Authorization')[0] ?? null);
+                preg_match('#/v2/([^/]+)/status#', $request->url(), $m);
+
+                return Http::response([
+                    'status_code' => '200',
+                    'order_id' => $m[1] ?? '',
+                    'gross_amount' => '15000.00',
+                    'currency' => 'IDR',
+                    'transaction_status' => 'settlement',
+                    'fraud_status' => 'accept',
+                ], 200);
+            },
+        ]);
+
+        $orderId = (string) $this->withToken($token)
+            ->withHeader('Idempotency-Key', 'topup-legacy-001')
+            ->postJson('/api/v1/topups', [
+                'amount' => 15000,
+                'payment_method' => 'va',
+                'bank_code' => 'bca',
+            ])
+            ->assertStatus(201)
+            ->json('data.order_id');
+
+        // Legacy MIDTRANS_WEBHOOK_SERVER_KEY fallback still verifies SHA512 signature
+        $legacySig = hash('sha512', $orderId.'20015000.00Mid-server-LEGACY-ONLY');
+        $this->postJson('/api/v1/webhooks/midtrans', [
+            'order_id' => $orderId,
+            'status_code' => '200',
+            'gross_amount' => '15000.00',
+            'currency' => 'IDR',
+            'transaction_status' => 'settlement',
+            'signature_key' => $legacySig,
         ])->assertOk()->assertJsonPath('data.status', 'SETTLED');
     }
 }
