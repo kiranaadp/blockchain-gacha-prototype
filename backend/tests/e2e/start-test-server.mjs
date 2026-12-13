@@ -23,7 +23,7 @@ const env = {
     CACHE_STORE: 'file',
     QUEUE_CONNECTION: 'sync',
     CHAIN_ID: '84532',
-    CONTRACT_ADDRESS: '0x9D4b4CcFa2BA944a3291dc2e810aE366A069b281',
+    GACHA_CONTRACT_ADDRESS: '0x9D4b4CcFa2BA944a3291dc2e810aE366A069b281',
     // Deterministic Hardhat test-only backend signer key (never used in production)
     BACKEND_SIGNER_KEY: '0x5de4111afa1a4b94908f83103eb1f1706367c2e68ca870fc3fb9a804cdab365a',
 };
