@@ -23,6 +23,30 @@ class TopupController extends Controller
         private readonly MidtransService $midtrans,
     ) {}
 
+    public function index(Request $request): JsonResponse
+    {
+        $perPage = max(1, min(50, (int) $request->query('per_page', 15)));
+
+        $orders = PaymentOrder::query()
+            ->where('user_id', $request->user()->id)
+            ->orderByDesc('id')
+            ->paginate($perPage);
+
+        $items = $orders->getCollection()
+            ->map(fn (PaymentOrder $order): array => $this->serializeOrder($order))
+            ->values();
+
+        return response()->json([
+            'data' => $items,
+            'meta' => [
+                'current_page' => $orders->currentPage(),
+                'last_page' => $orders->lastPage(),
+                'per_page' => $orders->perPage(),
+                'total' => $orders->total(),
+            ],
+        ]);
+    }
+
     public function store(Request $request): JsonResponse
     {
         $idempotencyKey = trim((string) $request->header('Idempotency-Key', ''));

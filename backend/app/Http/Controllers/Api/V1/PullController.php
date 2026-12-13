@@ -381,6 +381,41 @@ class PullController extends Controller
         ], 202);
     }
 
+    public function index(Request $request): JsonResponse
+    {
+        $perPage = max(1, min(50, (int) $request->query('per_page', 15)));
+
+        $pulls = Pull::query()
+            ->with(['machine:id,machine_code,name', 'drawRecord', 'dispenseJob', 'refund'])
+            ->where('user_id', $request->user()->id)
+            ->orderByDesc('id')
+            ->paginate($perPage);
+
+        $items = $pulls->getCollection()->map(fn (Pull $pull): array => [
+            'pull_id' => $pull->pull_id,
+            'status' => $pull->status,
+            'config_version' => $pull->config_version,
+            'price_idr' => $pull->price_idr,
+            'machine_code' => $pull->machine?->machine_code,
+            'machine_name' => $pull->machine?->name,
+            'draw_status' => $pull->drawRecord?->draw_status,
+            'prize_id' => $pull->drawRecord?->prize_id,
+            'dispense_status' => $pull->dispenseJob?->status ?? 'NOT_STARTED',
+            'refund_status' => $pull->refund?->status,
+            'created_at' => $pull->created_at?->toIso8601String(),
+        ])->values();
+
+        return response()->json([
+            'data' => $items,
+            'meta' => [
+                'current_page' => $pulls->currentPage(),
+                'last_page' => $pulls->lastPage(),
+                'per_page' => $pulls->perPage(),
+                'total' => $pulls->total(),
+            ],
+        ]);
+    }
+
     public function show(Request $request, string $pullId): JsonResponse
     {
         $pull = Pull::query()
@@ -422,7 +457,7 @@ class PullController extends Controller
     public function audit(string $pullId): JsonResponse
     {
         $pull = Pull::query()
-            ->with(['drawRecord', 'refund'])
+            ->with(['machine:id,machine_code,name', 'drawRecord', 'refund'])
             ->where('pull_id', $pullId)
             ->first();
 
@@ -442,11 +477,14 @@ class PullController extends Controller
         return response()->json([
             'data' => [
                 'pull_id' => $pull->pull_id,
+                'pull_status' => $pull->status,
+                'machine_code' => $pull->machine?->machine_code,
                 'config_version' => $pull->config_version,
                 'config_hash' => $config?->config_hash,
                 'manifest_hash' => $config?->manifest_hash,
                 'draw_record' => $pull->drawRecord,
                 'refund' => $pull->refund,
+                'created_at' => $pull->created_at?->toIso8601String(),
             ],
         ]);
     }

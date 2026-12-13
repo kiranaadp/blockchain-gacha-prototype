@@ -11,6 +11,7 @@ use App\Http\Controllers\Api\V1\WalletController;
 use App\Http\Middleware\AuthenticateDevice;
 use App\Http\Middleware\EnsureOperator;
 use App\Models\GachaConfig;
+use App\Models\Machine;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Route;
 
@@ -34,6 +35,16 @@ Route::prefix('v1')->group(function (): void {
     Route::post('/auth/login', [AuthController::class, 'login']);
     Route::post('/webhooks/midtrans', [MidtransWebhookController::class, 'handle']);
     Route::get('/configs/active', [ConfigController::class, 'active']);
+    Route::get('/machines', function () {
+        $machines = Machine::query()
+            ->where('status', 'ACTIVE')
+            ->orderBy('machine_code')
+            ->get(['machine_code', 'name', 'status', 'last_seen_at']);
+
+        return response()->json([
+            'data' => $machines,
+        ]);
+    });
     Route::get('/pulls/{pull_id}/audit', [PullController::class, 'audit']);
 
     Route::middleware('auth:sanctum')->group(function (): void {
@@ -41,8 +52,10 @@ Route::prefix('v1')->group(function (): void {
         Route::get('/me/signers/challenge', [AuthController::class, 'signerChallenge']);
         Route::post('/me/signers', [AuthController::class, 'linkSigner']);
         Route::get('/wallet', [WalletController::class, 'show']);
+        Route::get('/topups', [TopupController::class, 'index']);
         Route::post('/topups', [TopupController::class, 'store']);
         Route::get('/topups/{order_id}', [TopupController::class, 'show']);
+        Route::get('/pulls', [PullController::class, 'index']);
         Route::post('/pulls/prepare', [PullController::class, 'prepare']);
         Route::post('/pulls/{pull_id}/confirm', [PullController::class, 'confirm']);
         Route::get('/pulls/{pull_id}', [PullController::class, 'show']);
