@@ -189,12 +189,12 @@ Selain tes mock/unit, harness broker TCP Aedes (`iot/mqtt-e2e/qos1-broker-harnes
 ## 6. Automated Browser E2E & Negative Transaction Verification
 
 ### A. Ringkasan Eksekusi CI & Pengujian Terkini
-- **Commit Baseline**: `9b7cc20c4a087ad43cfc06cd23b311062c3b93e5`
-- **GitHub Actions Run**: [`49086884252`](https://github.com/kiranaadp/blockchain-gacha-prototype/actions/runs/49086884252) (`completed — success` pada seluruh 3 job):
+- **Commit Baseline**: `933f5fa501ca7f98051e3518a65f5c4108b87778` (Phase 3.2)
+- **GitHub Actions Run Terakhir Terverifikasi**: [`49088578962`](https://github.com/kiranaadp/blockchain-gacha-prototype/actions/runs/49088578962) (`completed — success` pada seluruh 3 job):
   - `Smart Contracts (Hardhat 3 + TypeScript)`: `completed — success` (`20 passing: 11 solidity, 9 nodejs`)
-  - `Backend Laravel + Real TCP MQTT Broker`: `completed — success` (Vite production build + PHPUnit `38 tests, 600 assertions` + Playwright Browser E2E `4 passed` + artifact upload)
+  - `Backend Laravel + Real TCP MQTT Broker`: `completed — success` (Vite production build + PHPUnit `38 tests, 600 assertions` + Playwright Browser E2E `4 passed` + artifact upload `playwright-e2e-artifacts`)
   - `IoT ESP32 Firmware Build (PlatformIO) & MQTT QoS 1 Self-Test`: `completed — success` (`pio run` & `qos1-broker-harness.mjs --self-test` `passed: true`)
-- **Artefak Workflow**: `playwright-e2e-artifacts` (`704.155 bytes`) berisi 13 screenshot halaman pemain (`01-splash.png` s.d. `13-profile.png` pada viewport `390×844`) dan `test-results` dari Playwright.
+- **Artefak Workflow**: `playwright-e2e-artifacts` (`702.854 bytes`) berisi 13 screenshot halaman pemain (`01-splash.png` s.d. `13-profile.png` pada viewport `390×844`) dan `test-results` dari Playwright.
 
 ### B. Pemisahan Jenis Pengujian & Cakupan Skenario
 
@@ -208,7 +208,18 @@ Selain tes mock/unit, harness broker TCP Aedes (`iot/mqtt-e2e/qos1-broker-harnes
 | **Live VRF Testnet via Browser App** | **BLOCKED** | `RELAYER_PRIVATE_KEY` & `BACKEND_SIGNER_KEY` belum terkonfigurasi pada `backend/.env` untuk alur aplikasi browser (bukti VRF live terpisah tercatat di Bagian 4C). |
 | **Physical Hardware Testing (ESP32 + IR Sensor)** | **NOT TESTED** | Build firmware `pio run` lulus di CI, namun pengujian aktuator motor dan sensor IR pada board ESP32 fisik belum dilakukan. |
 
-### C. Verifikasi Negatif Transaksi (Database-Verified di SQLite Terisolasi)
-Pengujian negatif pada Scenario 5 (`backend/tests/e2e/kapsulchain.spec.mjs`) memeriksa langsung kondisi database SQLite terisolasi (`backend/database/playwright.sqlite`):
-1. **Invalid Machine Nonce (`invalid-nonce-999`)**: Ditolak backend (`422`), `pulls_count = 0`, `available_balance = 50000` (tidak berkurang), `reserved_balance = 0`, `PULL_RESERVE` ledger `= 0`, dan outbox `SUBMIT_DRAW_ONCHAIN = 0`.
-2. **Pembatalan Tanda Tangan EIP-712 (`code: 4001`)**: Pull tetap tercatat sebagai `PREPARED` (`target_pull_status = 'PREPARED'`), `available_balance = 50000` (tidak berkurang), `reserved_balance = 0`, `PULL_RESERVE` ledger untuk `pull_id` tersebut `= 0`, dan outbox `SUBMIT_DRAW_ONCHAIN` untuk `pull_id` tersebut `= 0`.
+### C. Verifikasi Negatif Transaksi & Validasi Machine Nonce (Database-Verified di SQLite Terisolasi)
+`PullController::prepare()` membedakan empat kondisi kegagalan nonce:
+- **Invalid nonce format (malformed)**: Tidak lolos regex `/^0x[0-9a-fA-F]{64}$/` pada validasi request Laravel → ditolak **HTTP `422`** sebelum menyentuh tabel `machine_sessions` atau `pulls`.
+- **Nonce tidak terdaftar (valid-format unregistered)**: Lolos regex, di-hash (`sha256`), lalu dicari di `machine_sessions` (`where('nonce_hash', $nonceHash)`). Karena baris tidak ditemukan (`!$session`), ditolak **HTTP `409` (`NONCE_USED_OR_EXPIRED`)**.
+- **Nonce sudah digunakan (`CLAIMED`)**: Baris `machine_sessions` ditemukan tetapi `status !== 'ISSUED'` → ditolak **HTTP `409` (`NONCE_USED_OR_EXPIRED`)**.
+- **Nonce kedaluwarsa**: Baris `machine_sessions` ditemukan tetapi `expires_at->isPast()` → ditolak **HTTP `409` (`NONCE_USED_OR_EXPIRED`)**.
+
+Hasil pengujian otomatis pada Scenario 5 (`backend/tests/e2e/kapsulchain.spec.mjs`) terhadap SQLite terisolasi (`backend/database/playwright.sqlite`):
+
+| Test Case | HTTP Response | Database Side Effect | Result |
+| :--- | :--- | :--- | :--- |
+| Malformed nonce (`invalid-nonce-999`) | `422` (Laravel Validation Error) | `pulls_count = 0`, `available_balance = 50000`, `reserved_balance = 0`, `PULL_RESERVE = 0`, `SUBMIT_DRAW_ONCHAIN = 0` | **PASS** |
+| Valid-format unregistered nonce (`0x` + 64 `f`) | `409` (`NONCE_USED_OR_EXPIRED`) | `pulls_count = 0`, `available_balance = 50000`, `reserved_balance = 0`, `PULL_RESERVE = 0`, `SUBMIT_DRAW_ONCHAIN = 0` | **PASS** |
+| Used nonce (reuse nonce dari sesi `CLAIMED`) | `409` (`NONCE_USED_OR_EXPIRED`) | `pulls_count` tetap `1` (tidak ada pull ke-2), `available_balance = 50000`, `reserved_balance = 0`, `PULL_RESERVE = 0`, `SUBMIT_DRAW_ONCHAIN = 0` | **PASS** |
+| Pembatalan tanda tangan EIP-712 (`code: 4001`) | `201` pada `prepare`; tidak ada `confirm` | Pull tetap `PREPARED`, `available_balance = 50000`, `reserved_balance = 0`, `PULL_RESERVE = 0`, `SUBMIT_DRAW_ONCHAIN = 0` | **PASS** |

@@ -17,7 +17,7 @@ blockchain-gacha-prototype/
 > - **Backend Laravel (`phpunit`)**: `38 tests, 600 assertions`
 > - **Browser E2E (`playwright test`)**: `4 tests passed` (bagian dari pipeline GitHub Actions CI; screenshot & test results diunggah sebagai workflow artifacts `playwright-e2e-artifacts`)
 > - **IoT ESP32 & MQTT**: PlatformIO firmware build (`pio run`) di CI dan MQTT QoS 1 broker self-test (`passed: true`) berhasil
-> - **GitHub Actions CI Run**: [Run #49086884252](https://github.com/kiranaadp/blockchain-gacha-prototype/actions/runs/49086884252) (`3/3 jobs success`)
+> - **GitHub Actions CI Run (Baseline Terverifikasi)**: [Run #49088578962](https://github.com/kiranaadp/blockchain-gacha-prototype/actions/runs/49088578962) (`3/3 jobs success` pada commit `933f5fa`; revisi Phase 3.2.1 memperluas negative nonce E2E dan siap dijalankan pada push berikutnya)
 >
 > Lihat [docs/VERIFICATION_EVIDENCE.md](./docs/VERIFICATION_EVIDENCE.md) untuk rincian bukti transaksi testnet Base Sepolia, verifikasi kriptografi, serta batasan pengujian, dan [docs/KAPSULCHAIN_LARAVEL_INTEGRATION.md](./docs/KAPSULCHAIN_LARAVEL_INTEGRATION.md) untuk dokumentasi aplikasi pemain Laravel 13.
 

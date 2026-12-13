@@ -15,13 +15,13 @@ const DEVICE_SECRET = 'dev-device-secret-gacha-001';
 const SCREENSHOT_DIR = path.join(process.cwd(), 'tests', 'e2e', 'screenshots');
 fs.mkdirSync(SCREENSHOT_DIR, { recursive: true });
 
-function attachErrorListeners(page, { allowExpected422 = false } = {}) {
+function attachErrorListeners(page, { allowExpected4xx = false } = {}) {
     const errors = [];
     page.on('pageerror', (err) => errors.push(`pageerror: ${err.message}`));
     page.on('console', (msg) => {
         if (msg.type() === 'error') {
             const text = msg.text();
-            if (allowExpected422 && text.includes('status of 422')) return;
+            if (allowExpected4xx && (text.includes('status of 422') || text.includes('status of 409'))) return;
             errors.push(`console.error: ${text}`);
         }
     });
@@ -420,8 +420,8 @@ test.describe('KapsulChain Player Application Browser E2E', () => {
         expect(errors).toEqual([]);
     });
 
-    test('Scenario 5 (Negative): Cancelled EIP-712 signature & invalid machine nonce are rejected honestly', async ({ page, request }) => {
-        const errors = attachErrorListeners(page, { allowExpected422: true });
+    test('Scenario 5 (Negative): Malformed, unregistered valid-format, and used nonces + cancelled EIP-712 signature', async ({ page, request }) => {
+        const errors = attachErrorListeners(page, { allowExpected4xx: true });
         await page.setViewportSize({ width: 390, height: 844 });
         // Distinct Hardhat test-only account #3 so signer does not collide with Scenario 3
         await installTestEthereumProvider(page, {
@@ -443,24 +443,47 @@ test.describe('KapsulChain Player Application Browser E2E', () => {
         await page.locator('#link-signer-btn').click();
         await expect(page.locator('#signer-success')).toBeVisible({ timeout: 15_000 });
 
-        // 1. Invalid machine nonce rejected (and leaves DB balances/pulls/outbox untouched)
+        // 1. Malformed machine nonce -> 422 validation error, zero DB side effects
         const beforeInvalid = queryPlayerDbState(email);
         expect(beforeInvalid.available_balance).toBe(50000);
         expect(beforeInvalid.reserved_balance).toBe(0);
 
         await page.goto('/pull/confirmation?machine_id=GACHA-001&machine_nonce=invalid-nonce-999&config_version=1');
-        await page.locator('#initiate-pull-btn').click();
+        const [malformedRes] = await Promise.all([
+            page.waitForResponse((res) => res.url().includes('/api/v1/pulls/prepare') && res.request().method() === 'POST'),
+            page.locator('#initiate-pull-btn').click(),
+        ]);
+        expect(malformedRes.status()).toBe(422);
         await expect(page.locator('#pull-error')).toBeVisible({ timeout: 15_000 });
         await expect(page).toHaveURL(/\/pull\/confirmation/);
 
-        const afterInvalid = queryPlayerDbState(email);
-        expect(afterInvalid.pulls_count).toBe(0);
-        expect(afterInvalid.available_balance).toBe(50000);
-        expect(afterInvalid.reserved_balance).toBe(0);
-        expect(afterInvalid.reserve_ledger_count).toBe(0);
-        expect(afterInvalid.outbox_draw_count).toBe(0);
+        const afterMalformed = queryPlayerDbState(email);
+        expect(afterMalformed.pulls_count).toBe(0);
+        expect(afterMalformed.available_balance).toBe(50000);
+        expect(afterMalformed.reserved_balance).toBe(0);
+        expect(afterMalformed.reserve_ledger_count).toBe(0);
+        expect(afterMalformed.outbox_draw_count).toBe(0);
 
-        // 2. User cancels EIP-712 signature -> Pull stays PREPARED, zero balance reservation, zero outbox draw event
+        // 2. Valid-format (0x + 64 hex) but unregistered machine nonce -> 409 NONCE_USED_OR_EXPIRED, zero DB side effects
+        const unregisteredNonce = '0x' + 'f'.repeat(64);
+        await page.goto(`/pull/confirmation?machine_id=GACHA-001&machine_nonce=${unregisteredNonce}&config_version=1`);
+        const [unregisteredRes] = await Promise.all([
+            page.waitForResponse((res) => res.url().includes('/api/v1/pulls/prepare') && res.request().method() === 'POST'),
+            page.locator('#initiate-pull-btn').click(),
+        ]);
+        expect(unregisteredRes.status()).toBe(409);
+        const unregisteredBody = await unregisteredRes.json();
+        expect(unregisteredBody.error?.code).toBe('NONCE_USED_OR_EXPIRED');
+        await expect(page.locator('#pull-error')).toBeVisible({ timeout: 15_000 });
+
+        const afterUnregistered = queryPlayerDbState(email);
+        expect(afterUnregistered.pulls_count).toBe(0);
+        expect(afterUnregistered.available_balance).toBe(50000);
+        expect(afterUnregistered.reserved_balance).toBe(0);
+        expect(afterUnregistered.reserve_ledger_count).toBe(0);
+        expect(afterUnregistered.outbox_draw_count).toBe(0);
+
+        // 3. User cancels EIP-712 signature -> Pull stays PREPARED, zero balance reservation, zero outbox draw event
         const sessionRes = await request.post('http://127.0.0.1:8011/api/v1/device/v1/machines/GACHA-001/sessions', {
             headers: { 'X-Device-Auth': DEVICE_SECRET },
         });
@@ -484,11 +507,30 @@ test.describe('KapsulChain Player Application Browser E2E', () => {
         const cancelledPullId = (await page.locator('#partial-pull-id').textContent())?.trim();
 
         const afterCancel = queryPlayerDbState(email, cancelledPullId);
+        expect(afterCancel.pulls_count).toBe(1);
         expect(afterCancel.target_pull_status).toBe('PREPARED');
         expect(afterCancel.available_balance).toBe(50000);
         expect(afterCancel.reserved_balance).toBe(0);
         expect(afterCancel.reserve_ledger_count).toBe(0);
         expect(afterCancel.outbox_draw_count).toBe(0);
+
+        // 4. Reusing the already-CLAIMED nonce with a fresh Idempotency-Key -> 409 NONCE_USED_OR_EXPIRED, no 2nd pull
+        await page.goto(`/pull/confirmation?machine_id=GACHA-001&machine_nonce=${encodeURIComponent(nonce)}&config_version=1`);
+        const [usedNonceRes] = await Promise.all([
+            page.waitForResponse((res) => res.url().includes('/api/v1/pulls/prepare') && res.request().method() === 'POST'),
+            page.locator('#initiate-pull-btn').click(),
+        ]);
+        expect(usedNonceRes.status()).toBe(409);
+        const usedNonceBody = await usedNonceRes.json();
+        expect(usedNonceBody.error?.code).toBe('NONCE_USED_OR_EXPIRED');
+        await expect(page.locator('#pull-error')).toBeVisible({ timeout: 15_000 });
+
+        const afterUsedNonce = queryPlayerDbState(email);
+        expect(afterUsedNonce.pulls_count).toBe(1);
+        expect(afterUsedNonce.available_balance).toBe(50000);
+        expect(afterUsedNonce.reserved_balance).toBe(0);
+        expect(afterUsedNonce.reserve_ledger_count).toBe(0);
+        expect(afterUsedNonce.outbox_draw_count).toBe(0);
 
         expect(errors).toEqual([]);
     });
