@@ -16,9 +16,10 @@ blockchain-gacha-prototype/
 > - **Commit Terverifikasi**: `e6959de3434af73ceb1a9f9a57ef3fa006c9780c`
 > - **GitHub Actions CI**: [Run #49093507168](https://github.com/kiranaadp/blockchain-gacha-prototype/actions/runs/49093507168) (`3/3 jobs SUCCESS`)
 > - **Smart Contracts (`hardhat test`)**: `20 tests passing` (`11 solidity`, `9 nodejs`)
-> - **Backend Laravel (`phpunit`)**: `38 tests, 600 assertions`
+> - **Backend Laravel (`phpunit`)**: `39 tests, 606 assertions`
 > - **Playwright Browser E2E (`npm run test:e2e`)**: `4 tests passed` (bagian dari pipeline GitHub Actions CI; mencakup skenario negatif *malformed*, *unregistered*, *expired*, dan *used machine nonce* serta pembatalan tanda tangan EIP-712; screenshot & hasil uji tersedia pada workflow artifact `playwright-e2e-artifacts` ID `16667717053`, `704.575 bytes`)
 > - **Midtrans Sandbox Live Settlement**: BCA VA `GCH-20261213-PNDOPLD4` (`Rp10.000`) terverifikasi `SETTLED` via simulator resmi + webhook HTTPS (`TOPUP_CREDIT` 1×, replay aman); QRIS simulator berstatus `BLOCKED` (`"Transaction is unsuccessful."`) — detail di [docs/evidence/midtrans-sandbox-settlement.md](./docs/evidence/midtrans-sandbox-settlement.md)
+> - **Browser-to-Blockchain Live VRF (Base Sepolia)**: Pull ID `0x61826b91999746345e5058d50e6f4828f5f32a92409c90fca07a08fa900c0ef0` terverifikasi `FULFILLED` end-to-end (`requestTx: 0x2a2ad503...`, `fulfillTx: 0x2987d67c...`) dan cocok 100% pada `/verify` & `getDraw()` — detail di [docs/evidence/browser-vrf-testnet.md](./docs/evidence/browser-vrf-testnet.md)
 > - **IoT ESP32 & MQTT**: PlatformIO firmware build (`pio run`) di CI dan MQTT QoS 1 broker self-test (`passed: true`) berhasil
 >
 > Lihat [docs/VERIFICATION_EVIDENCE.md](./docs/VERIFICATION_EVIDENCE.md) untuk rincian bukti transaksi testnet Base Sepolia, verifikasi kriptografi, serta batasan pengujian, dan [docs/KAPSULCHAIN_LARAVEL_INTEGRATION.md](./docs/KAPSULCHAIN_LARAVEL_INTEGRATION.md) untuk dokumentasi aplikasi pemain Laravel 13.

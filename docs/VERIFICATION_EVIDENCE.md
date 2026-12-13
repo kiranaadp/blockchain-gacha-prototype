@@ -244,12 +244,14 @@ Untuk seluruh empat skenario nonce di atas, verifikasi SQLite memastikan `availa
 
 ## 8. Browser-to-Blockchain Live VRF Verification
 
-- **Status**: **BLOCKED** (Kontrak & konfigurasi Base Sepolia terverifikasi **PASS**; eksekusi end-to-end browser-to-VRF **BLOCKED**)
-- **Kondisi Terverifikasi**:
-  - **Network & Chain ID**: Base Sepolia (`84532` / `0x14a34`) via `https://sepolia.base.org`.
-  - **Contract Address**: `0x9D4b4CcFa2BA944a3291dc2e810aE366A069b281` (`GachaAuditDraw`, bytecode aktif `code_len = 31204`).
-  - **Bukti VRF Live Sebelumnya (Skrip Testnet)**: Tercatat pada Bagian 4C (Pull ID `0x32136aac...`, Request Tx `0xde39ee9f...`, Fulfill Tx `0xdbd82b9f...`).
-- **Penyebab Status `BLOCKED` pada Alur Browser-to-VRF**:
-  1. `BACKEND_SIGNER_KEY` dan `RELAYER_PRIVATE_KEY` belum terkonfigurasi di `backend/.env` (`<SET=False>`), sehingga backend tidak dapat menandatangani otorisasi backend saat `confirm` maupun mengirim transaksi `requestDraw()` ke Base Sepolia.
-  2. Eksekusi MetaMask interaktif pada browser nyata tidak terhubung pada sesi otomatis ini.
-- **Pemisahan Status**: Status `FULFILLED` pada VRF tidak membuktikan pengeluaran hadiah fisik (`DISPENSED`); pengujian board ESP32 fisik, motor aktuator, sensor IR, serta usability evaluation dengan partisipan nyata tetap berstatus `NOT TESTED`. Detail lengkap tersedia pada [docs/evidence/browser-vrf-testnet.md](./evidence/browser-vrf-testnet.md).
+- **Status**: **COMPLETED** (Browser Chromium + *injected EIP-1193 secp256k1 test wallet* → Laravel MySQL → Relayer → Base Sepolia `GachaAuditDraw` → Chainlink VRF v2.5 → Public Audit)
+- **Bukti Eksekusi Live (13 Desember 2026)**:
+  - **Contract & Network**: Base Sepolia (`84532`), `GachaAuditDraw` `0x9D4b4CcFa2BA944a3291dc2e810aE366A069b281`, `activeConfigVersion = 1`.
+  - **Pull ID**: `0x61826b91999746345e5058d50e6f4828f5f32a92409c90fca07a08fa900c0ef0`
+  - **Player Signer**: `0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266` (linked via EIP-191 `personal_sign`, pull authorized via EIP-712 `eth_signTypedData_v4`).
+  - **Request Tx Hash**: `0x2a2ad50353427f55431791f4250e1234d49b01295d6ddbfc984c9712244f3d89` (block `71215992`).
+  - **VRF Request ID**: `113438118490252265108422715468827538188783276597324848735363252602894217401330`.
+  - **Fulfillment Tx Hash**: `0x2987d67c6528912a9b14881454be8c226c78fe0954bdcdd2972d9e8a924ad68b` (block `71216013`).
+  - **Random Word & Prize ID**: `0x43e4a33374cfd01ea6e6788b1d2d910f2c77bbe8756f32c1181fbec238a17a35` / `0x9a8bfde2c7e3b3ba38c642f362cf7c08467e722902f42e727db5d263b3a4382d`.
+  - **Public Audit & On-Chain Cross-Check**: `/verify?pullId=...` (tanpa login) dan `GET /api/v1/pulls/{pull_id}/audit` (`HTTP 200`) cocok 100% dengan `getDraw(pullId)` pada Base Sepolia (`status = 2`, `FULFILLED`).
+- **Pemisahan Status & Batasan**: Penandatanganan browser menggunakan *injected EIP-1193 provider* berbasis kunci uji secp256k1 dan saldo test fixture `Rp10.000`; `dispense_job.status` tetap `PREPARED` (`reserved_balance = 10000`). Pengujian board ESP32 fisik, motor aktuator, sensor IR (`DISPENSED`), serta usability evaluation tetap berstatus `NOT TESTED`. Detail lengkap tersedia pada [docs/evidence/browser-vrf-testnet.md](./evidence/browser-vrf-testnet.md).
