@@ -80,6 +80,7 @@ function attachErrorListeners(page) {
         assertNoUnexpectedErrors() {
             const unconsumed = expectedHttpFailures.filter((e) => !e.consumed);
             expect(unconsumed, 'Expected negative HTTP failures were not observed').toEqual([]);
+            expectedConsoleResourceCounts.clear();
             expect(errors, 'Unexpected browser/network errors').toEqual([]);
         },
     };

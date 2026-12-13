@@ -13,11 +13,11 @@ blockchain-gacha-prototype/
 ```
 
 > **Bukti Pengujian & CI Terbaru**:
-> - **Commit Terverifikasi**: `171d48f650f8b2012fa7d2c29a6189848f998ad0`
-> - **GitHub Actions CI**: [Run #49091660173](https://github.com/kiranaadp/blockchain-gacha-prototype/actions/runs/49091660173) (`3/3 jobs SUCCESS`)
+> - **Commit Terverifikasi**: `e6959de3434af73ceb1a9f9a57ef3fa006c9780c`
+> - **GitHub Actions CI**: [Run #49093507168](https://github.com/kiranaadp/blockchain-gacha-prototype/actions/runs/49093507168) (`3/3 jobs SUCCESS`)
 > - **Smart Contracts (`hardhat test`)**: `20 tests passing` (`11 solidity`, `9 nodejs`)
 > - **Backend Laravel (`phpunit`)**: `38 tests, 600 assertions`
-> - **Playwright Browser E2E (`npm run test:e2e`)**: `4 tests passed` (bagian dari pipeline GitHub Actions CI; mencakup skenario negatif *malformed*, *unregistered*, *expired*, dan *used machine nonce* serta pembatalan tanda tangan EIP-712; screenshot & hasil uji tersedia pada workflow artifact `playwright-e2e-artifacts` ID `16666881811`, `702.660 bytes`)
+> - **Playwright Browser E2E (`npm run test:e2e`)**: `4 tests passed` (bagian dari pipeline GitHub Actions CI; mencakup skenario negatif *malformed*, *unregistered*, *expired*, dan *used machine nonce* serta pembatalan tanda tangan EIP-712; screenshot & hasil uji tersedia pada workflow artifact `playwright-e2e-artifacts` ID `16667717053`, `704.575 bytes`)
 > - **IoT ESP32 & MQTT**: PlatformIO firmware build (`pio run`) di CI dan MQTT QoS 1 broker self-test (`passed: true`) berhasil
 >
 > Lihat [docs/VERIFICATION_EVIDENCE.md](./docs/VERIFICATION_EVIDENCE.md) untuk rincian bukti transaksi testnet Base Sepolia, verifikasi kriptografi, serta batasan pengujian, dan [docs/KAPSULCHAIN_LARAVEL_INTEGRATION.md](./docs/KAPSULCHAIN_LARAVEL_INTEGRATION.md) untuk dokumentasi aplikasi pemain Laravel 13.

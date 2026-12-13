@@ -189,12 +189,12 @@ Selain tes mock/unit, harness broker TCP Aedes (`iot/mqtt-e2e/qos1-broker-harnes
 ## 6. Automated Browser E2E & Negative Transaction Verification
 
 ### A. Ringkasan Eksekusi CI & Pengujian Terkini
-- **Commit Baseline**: `171d48f650f8b2012fa7d2c29a6189848f998ad0` (Phase 3.2.2)
-- **GitHub Actions Run Terakhir Terverifikasi**: [`49091660173`](https://github.com/kiranaadp/blockchain-gacha-prototype/actions/runs/49091660173) (`completed — success` pada seluruh 3 job):
+- **Commit Baseline**: `e6959de3434af73ceb1a9f9a57ef3fa006c9780c` (Phase 3.2.3)
+- **GitHub Actions Run Terakhir Terverifikasi**: [`49093507168`](https://github.com/kiranaadp/blockchain-gacha-prototype/actions/runs/49093507168) (`completed — success` pada seluruh 3 job):
   - `Smart Contracts (Hardhat 3 + TypeScript)`: `completed — success` (`20 passing: 11 solidity, 9 nodejs`)
   - `Backend Laravel + Real TCP MQTT Broker`: `completed — success` (Vite production build + PHPUnit `38 tests, 600 assertions` + Playwright Browser E2E `4 passed` + artifact upload `playwright-e2e-artifacts`)
   - `IoT ESP32 Firmware Build (PlatformIO) & MQTT QoS 1 Self-Test`: `completed — success` (`pio run` & `qos1-broker-harness.mjs --self-test` `passed: true`)
-- **Artefak Workflow**: `playwright-e2e-artifacts` (Artifact ID `16666881811`, `702.660 bytes`) berisi 13 screenshot halaman pemain (`01-splash.png` s.d. `13-profile.png` pada viewport `390×844`) dan `test-results` dari Playwright.
+- **Artefak Workflow**: `playwright-e2e-artifacts` (Artifact ID `16667717053`, `704.575 bytes`) berisi 13 screenshot halaman pemain (`01-splash.png` s.d. `13-profile.png` pada viewport `390×844`) dan `test-results` dari Playwright.
 
 ### B. Pemisahan Jenis Pengujian & Cakupan Skenario
 
@@ -226,3 +226,30 @@ Hasil pengujian otomatis pada Scenario 5 (`backend/tests/e2e/kapsulchain.spec.mj
 | EIP-712 cancellation | Tidak ada `confirm` | Pull tetap `PREPARED` | **PASS** |
 
 Untuk seluruh empat skenario nonce di atas, verifikasi SQLite memastikan `available_balance = 50000` (tidak berubah), `reserved_balance = 0`, tidak ada Pull baru yang tidak sah, `PULL_RESERVE = 0`, dan `SUBMIT_DRAW_ONCHAIN = 0`. Untuk pembatalan EIP-712 (`code: 4001`), Pull tercatat sebagai `PREPARED`, tetapi saldo belum direservasi (`available_balance = 50000`, `reserved_balance = 0`, `PULL_RESERVE = 0`, `SUBMIT_DRAW_ONCHAIN = 0`) dan proses `confirm` belum dilakukan (status `PREPARED` **bukan** transaksi draw yang berhasil).
+
+---
+
+## 7. Live Midtrans Sandbox Settlement Verification
+
+- **Status**: **BLOCKED** (Charge & Status API **PASS** `201 pending`; Settlement live & webhook eksternal **BLOCKED**)
+- **Bukti Charge & Status API Live Sandbox (`api.sandbox.midtrans.com`)**:
+  - **QRIS**: `GCH-QA-QRIS-20261213071724` → `status_code = "201"`, `transaction_status = "pending"`, mengembalikan `qr_code_url`, `qr_string`, dan `expires_at` (`2026-12-13 14:32:23`).
+  - **BCA VA**: `GCH-QA-VA-20261213071724` → `status_code = "201"`, `transaction_status = "pending"`, mengembalikan `bank_code = "bca"`, `va_number`, dan `expires_at` (`2026-12-14 14:17:25`).
+- **Penyebab Status `BLOCKED` pada Tahap Settlement**:
+  1. Host lokal tidak memiliki HTTPS tunnel (`ngrok` / `cloudflared`) yang terpasang dan aktif untuk mengekspos `POST /api/v1/webhooks/midtrans` ke server Midtrans Sandbox.
+  2. Penyelesaian pembayaran di Simulator Midtrans Sandbox belum dilakukan secara eksternal sehingga `transaction_status` tetap `pending` dan belum terjadi settlement nyata maupun kredit saldo wallet dari webhook live.
+- **Verifikasi Otomatis Terkait**: Pemrosesan webhook SHA-512, validasi `gross_amount` & `currency`, penolakan signature invalid, kredit saldo tepat 1 kali, dan replay 35× telah lulus di PHPUnit (`MidtransIntegrationTest` & `CryptographicAndTraceabilityTest`) menggunakan `Http::fake`. Detail lengkap tersedia pada [docs/evidence/midtrans-sandbox-settlement.md](./evidence/midtrans-sandbox-settlement.md).
+
+---
+
+## 8. Browser-to-Blockchain Live VRF Verification
+
+- **Status**: **BLOCKED** (Kontrak & konfigurasi Base Sepolia terverifikasi **PASS**; eksekusi end-to-end browser-to-VRF **BLOCKED**)
+- **Kondisi Terverifikasi**:
+  - **Network & Chain ID**: Base Sepolia (`84532` / `0x14a34`) via `https://sepolia.base.org`.
+  - **Contract Address**: `0x9D4b4CcFa2BA944a3291dc2e810aE366A069b281` (`GachaAuditDraw`, bytecode aktif `code_len = 31204`).
+  - **Bukti VRF Live Sebelumnya (Skrip Testnet)**: Tercatat pada Bagian 4C (Pull ID `0x32136aac...`, Request Tx `0xde39ee9f...`, Fulfill Tx `0xdbd82b9f...`).
+- **Penyebab Status `BLOCKED` pada Alur Browser-to-VRF**:
+  1. `BACKEND_SIGNER_KEY` dan `RELAYER_PRIVATE_KEY` belum terkonfigurasi di `backend/.env` (`<SET=False>`), sehingga backend tidak dapat menandatangani otorisasi backend saat `confirm` maupun mengirim transaksi `requestDraw()` ke Base Sepolia.
+  2. Eksekusi MetaMask interaktif pada browser nyata tidak terhubung pada sesi otomatis ini.
+- **Pemisahan Status**: Status `FULFILLED` pada VRF tidak membuktikan pengeluaran hadiah fisik (`DISPENSED`); pengujian board ESP32 fisik, motor aktuator, sensor IR, serta usability evaluation dengan partisipan nyata tetap berstatus `NOT TESTED`. Detail lengkap tersedia pada [docs/evidence/browser-vrf-testnet.md](./evidence/browser-vrf-testnet.md).
