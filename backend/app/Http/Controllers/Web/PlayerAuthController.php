@@ -27,11 +27,11 @@ class PlayerAuthController extends Controller
         ]);
 
         $email = strtolower($credentials['email']);
-        $remember = $request->boolean('remember');
 
-        if (! Auth::attempt(['email' => $email, 'password' => $credentials['password']], $remember)) {
+        // users table has no remember_token column; keep session-based auth without remember cookies.
+        if (! Auth::attempt(['email' => $email, 'password' => $credentials['password']], false)) {
             return back()
-                ->withInput($request->only('email', 'remember'))
+                ->withInput($request->only('email'))
                 ->withErrors(['email' => 'Email atau password tidak sesuai.']);
         }
 

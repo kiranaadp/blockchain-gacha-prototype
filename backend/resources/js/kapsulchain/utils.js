@@ -201,9 +201,9 @@ export function initGlobalInteractions() {
     });
 
     // Password visibility toggles (login/register)
-    document.querySelectorAll('[data-toggle-password]').forEach((btn) => {
+    document.querySelectorAll('[data-toggle-password], [data-toggle-pw]').forEach((btn) => {
         btn.addEventListener('click', () => {
-            const targetId = btn.getAttribute('data-toggle-password');
+            const targetId = btn.getAttribute('data-toggle-password') || btn.getAttribute('data-toggle-pw');
             const input = document.getElementById(targetId);
             if (!input) return;
             const isPw = input.type === 'password';
@@ -212,4 +212,45 @@ export function initGlobalInteractions() {
             if (icon) icon.textContent = isPw ? 'visibility_off' : 'visibility';
         });
     });
+
+    // Onboarding slide navigation
+    const onboardingRoot = document.querySelector('[data-page="onboarding"]');
+    if (onboardingRoot) {
+        const slides = [0, 1, 2].map((i) => document.getElementById(`slide-${i}`)).filter(Boolean);
+        const dots = Array.from(onboardingRoot.querySelectorAll('[data-slide-dot]'));
+        const nextBtn = document.getElementById('btn-next');
+        const nextLabel = document.getElementById('btn-next-label');
+        const loginUrl = onboardingRoot.dataset.loginUrl || '/login';
+        let currentIndex = 0;
+
+        const showSlide = (idx) => {
+            currentIndex = Math.max(0, Math.min(slides.length - 1, idx));
+            slides.forEach((el, i) => {
+                el.hidden = i !== currentIndex;
+            });
+            dots.forEach((dot, i) => {
+                dot.className = i === currentIndex
+                    ? 'h-2 w-7 rounded-full bg-primary transition-all'
+                    : 'h-2 w-2 rounded-full bg-outline-variant transition-all';
+            });
+            if (nextLabel) {
+                nextLabel.textContent = currentIndex === slides.length - 1 ? 'Mulai Login' : 'Next';
+            }
+        };
+
+        dots.forEach((dot) => {
+            dot.addEventListener('click', () => {
+                const idx = parseInt(dot.getAttribute('data-slide-dot') || '0', 10);
+                showSlide(idx);
+            });
+        });
+
+        nextBtn?.addEventListener('click', () => {
+            if (currentIndex < slides.length - 1) {
+                showSlide(currentIndex + 1);
+            } else {
+                window.location.href = loginUrl;
+            }
+        });
+    }
 }

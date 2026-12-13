@@ -128,7 +128,7 @@
                 <div class="rounded-md border border-outline-variant bg-surface-container-lowest divide-y divide-outline-variant">
                     @foreach ($prizes as $prize)
                         @php
-                            $code = $prize['prize_code'] ?? $prize['code'] ?? 'PRIZE';
+                            $code = $prize['id'] ?? $prize['prize_code'] ?? $prize['code'] ?? 'PRIZE';
                             $weight = (int) ($prize['weight'] ?? 0);
                             $pct = $totalWeight > 0 ? round(($weight / $totalWeight) * 100, 1) : 0;
                             $img = $prizeArtworks[$code] ?? 'images/kapsulchain/prize-origami-kitsune.png';

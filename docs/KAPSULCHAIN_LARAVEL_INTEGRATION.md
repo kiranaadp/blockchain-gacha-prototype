@@ -204,13 +204,21 @@ Konfigurasi pada `backend/.env` (jangan pernah commit nilai rahasia):
 
 ## 13. Hasil Pengujian & Build Aktual
 
-- **Vite Production Build** (`npm --prefix backend ci && npm --prefix backend run build`): **Berhasil** (`818ms`)
+- **Vite Production Build** (`npm --prefix backend run build`): **Berhasil** (`415ms`)
   - Menghasilkan `backend/public/build/manifest.json` (`2.21 kB`)
   - `public/build/assets/kapsulchain-uFNlR4uW.css` (`55.48 kB` / gzip `12.60 kB`)
-  - `public/build/assets/app-vEW9S0dW.js` (`26.71 kB` / gzip `8.53 kB`)
-- **PHPUnit Full Suite** (`php backend/artisan optimize:clear && php backend/vendor/bin/phpunit -c backend/phpunit.xml --testdox`): **OK (32 tests, 500 assertions)** (`28.20s`), termasuk 2 regression test baru pada `MidtransIntegrationTest`:
-  - `test_qris_response_exposes_canonical_payment_details_with_qr_string_and_expiry`
-  - `test_va_response_exposes_canonical_payment_details_with_bank_code_va_number_and_expiry`
+  - `public/build/assets/app-DdclPyhY.js` (`27.58 kB` / gzip `8.79 kB`)
+- **PHPUnit Full Suite** (`php backend/artisan optimize:clear && php backend/vendor/bin/phpunit -c backend/phpunit.xml --testdox`): **OK (34 tests, 533 assertions)** (`31.83s`):
+  - Mencakup `ApiDatabaseIntegrationTest` (2), `BlockchainRelayerTest` (4), `Esp32MqttIntegrationTest` (7), `ExampleTest` (2), `MidtransIntegrationTest` (10), `PlayerAppIntegrationTest` (8), dan `PullApiTest` (1).
+- **Live Midtrans Sandbox Charge & Status API** (`MidtransService::chargeTopup` + `extractPaymentDetails` + `getTransactionStatus`):
+  - **QRIS** (`GCH-QA-QRIS-20261213071724`): `201`, `tx_status: pending`, mengembalikan `qr_code_url`, `qr_string`, dan `expires_at`.
+  - **BCA VA** (`GCH-QA-VA-20261213071724`): `201`, `tx_status: pending`, mengembalikan `bank_code: bca`, `va_number`, dan `expires_at`.
+  - Settlement live melalui simulator pembayaran eksternal belum dilakukan pada tahap ini (tetap `pending` hingga webhook settlement diterima).
+- **Perbaikan QA Phase 2**:
+  - Memperbaiki toggle visibilitas password di `/login` & `/register` (`data-toggle-pw` di [utils.js](file:///d:/GitHub/blockchain-gacha-prototype/backend/resources/js/kapsulchain/utils.js)).
+  - Menambahkan logika navigasi slide `/onboarding` (`Next`, dots, dan transisi ke `/login`).
+  - Menghapus checkbox `remember` yang tidak didukung tabel `users` dan memastikan `PlayerAuthController::login()` tidak memicu query `remember_token`.
+  - Memperbaiki key ID hadiah pada `pull-confirmation.blade.php` (`$prize['id']`) serta atribut `refund.amount` & `refund.reason_code` pada `result.js`.
 
 ---
 

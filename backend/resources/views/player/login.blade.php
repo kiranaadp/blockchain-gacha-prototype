@@ -63,11 +63,6 @@
                 </div>
             </label>
 
-            <label class="inline-flex items-center gap-gutter-sm cursor-pointer pt-1">
-                <input type="checkbox" name="remember" value="1" class="w-4 h-4 rounded-sm border-outline-variant text-primary focus:ring-primary" @checked(old('remember'))>
-                <span class="font-body text-sm text-on-surface">Ingat saya</span>
-            </label>
-
             <button type="submit" class="mt-2 w-full inline-flex items-center justify-center gap-gutter-sm min-h-[48px] px-gutter-lg py-gutter-sm rounded bg-secondary text-on-secondary font-label text-sm font-semibold hover:opacity-95 active:scale-[0.98]">
                 <span>Masuk ke Dashboard</span>
                 <span class="material-symbols-outlined text-[18px]" aria-hidden="true">login</span>

@@ -335,4 +335,92 @@ class PlayerAppIntegrationTest extends TestCase
             ->assertSee('DISPENSE_FAILED_REFUND')
             ->assertSee('https://sepolia.basescan.org/tx/0x'.str_repeat('dd', 32));
     }
+
+    public function test_login_handles_remember_input_safely_and_rejects_duplicate_registration(): void
+    {
+        [$user] = $this->createPlayerWithWallet('Login QA', 'login-qa@example.com', 10000);
+
+        // Duplicate registration must fail validation
+        $this->post('/register', [
+            'name' => 'Dup QA',
+            'email' => 'login-qa@example.com',
+            'password' => 'Password123!',
+            'password_confirmation' => 'Password123!',
+        ])->assertSessionHasErrors('email');
+
+        // Wrong password must fail
+        $this->post('/login', [
+            'email' => 'login-qa@example.com',
+            'password' => 'WrongPassword!',
+        ])->assertSessionHasErrors('email');
+        $this->assertGuest();
+
+        // Even if remember=1 is sent, login must succeed without remember_token SQL crash
+        $this->post('/login', [
+            'email' => 'login-qa@example.com',
+            'password' => 'Password123!',
+            'remember' => '1',
+        ])->assertRedirect('/dashboard');
+        $this->assertAuthenticatedAs($user);
+    }
+
+    public function test_all_authenticated_player_pages_render_and_pull_id_is_consistent_end_to_end(): void
+    {
+        [$user, $wallet] = $this->createPlayerWithWallet('E2E Player', 'e2e@example.com', 50000);
+        $machine = Machine::query()->firstOrFail();
+
+        foreach (['/dashboard', '/wallet', '/scan', '/history', '/profile'] as $path) {
+            $this->actingAs($user)->get($path)->assertOk();
+        }
+
+        // Pull confirmation must render actual prize IDs from GachaConfig (not fallback "PRIZE")
+        $this->actingAs($user)
+            ->get('/pull/confirmation?machine_id='.$machine->machine_code.'&machine_nonce=nonce-e2e-001&config_version=1')
+            ->assertOk()
+            ->assertSee('PRIZE_SSR')
+            ->assertSee('PRIZE_RARE')
+            ->assertSee('PRIZE_COMMON');
+
+        // Link signer + create device session + prepare pull -> backend generates 66-char pull_id
+        $signerAddress = '0x34029B4540fc2b4Ad7cD908e2c5dd899e3922fAE';
+        $challenge = $this->actingAs($user)
+            ->getJson('/api/v1/me/signers/challenge?chain_id=84532&signer_address='.$signerAddress)
+            ->assertOk()
+            ->json('data.message');
+
+        $this->actingAs($user)
+            ->postJson('/api/v1/me/signers', [
+                'chain_id' => 84532,
+                'signer_address' => $signerAddress,
+                'message' => $challenge,
+                'signature' => '0x'.str_repeat('ab', 64).'1b',
+            ])
+            ->assertStatus(201);
+
+        $nonce = (string) $this->withHeader('X-Device-Auth', 'dev-device-secret-gacha-001')
+            ->postJson('/api/v1/device/v1/machines/GACHA-001/sessions')
+            ->assertStatus(201)
+            ->json('nonce');
+
+        $prep = $this->actingAs($user)
+            ->withHeader('Idempotency-Key', 'e2e-pull-key-001')
+            ->postJson('/api/v1/pulls/prepare', [
+                'machine_id' => 'GACHA-001',
+                'machine_nonce' => $nonce,
+                'config_version' => 1,
+            ])
+            ->assertStatus(201);
+
+        $pullId = (string) $prep->json('data.pull_id');
+        $this->assertMatchesRegularExpression('/^0x[0-9a-f]{64}$/', $pullId);
+
+        // Same Pull ID appears in receipt, result, history, and public verify audit
+        $this->actingAs($user)->get("/pulls/{$pullId}/receipt")->assertOk()->assertSee($pullId);
+        $this->actingAs($user)->get("/pulls/{$pullId}/result")->assertOk()->assertSee($pullId);
+        $this->actingAs($user)->get('/history')->assertOk()->assertSee($pullId);
+        $this->get('/verify?pullId='.$pullId)
+            ->assertOk()
+            ->assertSee('data-initial-state="FOUND"', false)
+            ->assertSee($pullId);
+    }
 }

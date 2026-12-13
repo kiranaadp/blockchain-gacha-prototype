@@ -67,8 +67,8 @@ export function initDrawResultPage() {
         if (data.refund && refundCard) {
             refundCard.classList.remove('hidden');
             if (refundStatus) refundStatus.textContent = data.refund.status || 'REFUNDED';
-            if (refundReason) refundReason.textContent = data.refund.reason || '';
-            if (refundAmount) refundAmount.textContent = formatIdr(data.refund.amount_idr ?? data.price_idr ?? 0);
+            if (refundReason) refundReason.textContent = data.refund.reason_code || data.refund.reason || '';
+            if (refundAmount) refundAmount.textContent = formatIdr(data.refund.amount ?? data.refund.amount_idr ?? data.price_idr ?? 0);
         }
 
         const stillPending = ['PREPARED', 'RESERVED', 'PENDING', 'VRF_PENDING'].includes(drawStatus)
