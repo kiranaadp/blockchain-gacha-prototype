@@ -59,6 +59,21 @@ jobs:
           cp .env.example .env
           php artisan key:generate
           php vendor/bin/phpunit --testdox
+      - name: Install Playwright Chromium browser
+        working-directory: backend
+        run: npx playwright install --with-deps chromium
+      - name: Run Playwright browser E2E suite
+        working-directory: backend
+        run: npm run test:e2e
+      - name: Upload Playwright E2E screenshots and test results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-e2e-artifacts
+          path: |
+            backend/tests/e2e/screenshots
+            backend/test-results
+          if-no-files-found: warn
 
   iot-firmware-and-mqtt:
     name: IoT ESP32 Firmware Build (PlatformIO) & MQTT QoS 1 Self-Test

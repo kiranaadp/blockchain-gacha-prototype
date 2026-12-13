@@ -243,6 +243,34 @@ Konfigurasi pada `backend/.env` (jangan pernah commit nilai rahasia):
 
 ---
 
+---
+
+## 16. Phase 3.1 — E2E CI Integration & Remaining Verification
+
+### A. Integrasi Playwright ke GitHub Actions
+- **Perubahan `.github/workflows/ci.yml`**: Pada job `backend` (setelah `PHPUnit`), ditambahkan langkah:
+  1. `npx playwright install --with-deps chromium` (`working-directory: backend`)
+  2. `npm run test:e2e` (`working-directory: backend`)
+  3. `actions/upload-artifact@v4` (`if: always()`) untuk mengunggah `backend/tests/e2e/screenshots` dan `backend/test-results` sebagai artifact `playwright-e2e-artifacts`.
+- **Isolasi Test Server (`backend/tests/e2e/start-test-server.mjs`)**: Memakai database terpisah `backend/database/playwright.sqlite`, `APP_ENV=testing`, `CHAIN_ID=84532`, `CONTRACT_ADDRESS=0x9D4b4CcFa2BA944a3291dc2e810aE366A069b281`, dan test-only `BACKEND_SIGNER_KEY` tanpa menyentuh database development.
+
+### B. Temuan & Perbaikan Browser Validation
+- **Bug Gambar Rusak Terdeteksi**: Upgrade `assertCleanLayout()` untuk memeriksa `img.naturalWidth > 0 && img.naturalHeight > 0` mengungkap bahwa `machine-daruma.png`, `prize-mint-neko.png`, dan `prize-origami-kitsune.png` sebelumnya berisi respons HTML (`<!doctyp...`) dari URL eksternal, bukan PNG valid. Ketiga aset diganti dengan ilustrasi PNG asli (`89 50 4E 47 0D 0A 1A 0A`).
+- **Cakupan Screenshot & Viewport**: 13 screenshot (`01-splash.png` s.d. `13-profile.png`) pada `390×844`, serta verifikasi bebas overflow pada `360×800` dan `1280×800`.
+
+### C. Hasil Pengujian Phase 3.1
+
+| Pengujian | Status | Catatan |
+| :--- | :--- | :--- |
+| **Playwright E2E (`npm run test:e2e`)** | **PASS** | `4 passed (1.2m)` — mencakup Splash/Onboarding/Auth/Profile, Wallet QRIS & VA (UI simulation `page.route`), Full Pull Flow dengan test wallet `viem` (`personal_sign` + EIP-712 `eth_signTypedData_v4` → `RESERVED` → Receipt → Result → History → Public Verify), serta skenario negatif (pembatalan signature `4001` & nonce invalid `422`). |
+| **Laravel PHPUnit Suite** | **PASS** | `38 tests, 600 assertions` |
+| **GitHub Actions (Revisi Phase 3.1)** | **NOT TESTED** | Perubahan lokal belum di-commit/push sesuai kontrol perubahan; siap diverifikasi setelah push. |
+| **Midtrans Live Settlement** | **BLOCKED** | Charge QRIS & VA live Sandbox berhasil (`201 PENDING`), namun tidak ada simulator settlement eksternal otomatis. |
+| **Live Testnet VRF Draw** | **BLOCKED** | `RELAYER_PRIVATE_KEY` & `BACKEND_SIGNER_KEY` testnet belum dikonfigurasi pada `backend/.env`. |
+| **Physical ESP32 Hardware** | **NOT TESTED** | Tidak ada perangkat fisik ESP32 terhubung. |
+
+---
+
 ## 14. Menjalankan Aplikasi Secara Lokal
 
 ```powershell
