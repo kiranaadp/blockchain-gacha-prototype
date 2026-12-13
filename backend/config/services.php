@@ -38,6 +38,7 @@ return [
     'midtrans' => [
         'is_production' => filter_var(env('MIDTRANS_IS_PRODUCTION', false), FILTER_VALIDATE_BOOLEAN),
         'server_key' => env('MIDTRANS_SERVER_KEY', ''),
+        'webhook_server_key' => env('MIDTRANS_WEBHOOK_SERVER_KEY', ''),
         'client_key' => env('MIDTRANS_CLIENT_KEY', ''),
         'core_api_base_url' => env(
             'MIDTRANS_CORE_API_BASE_URL',

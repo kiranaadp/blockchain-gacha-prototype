@@ -116,14 +116,20 @@ class MidtransService
         string $grossAmount,
         string $providedSignatureKey,
     ): bool {
-        $serverKey = $this->serverKey();
-        if ($serverKey === '' || $providedSignatureKey === '') {
+        $webhookKey = trim((string) config('services.midtrans.webhook_server_key', ''));
+        $primaryKey = $this->serverKey();
+        if ($providedSignatureKey === '' || ($webhookKey === '' && $primaryKey === '')) {
             return false;
         }
 
-        $expected = hash('sha512', $orderId.$statusCode.$grossAmount.$serverKey);
+        foreach (array_unique(array_filter([$webhookKey, $primaryKey], static fn (string $k) => $k !== '')) as $key) {
+            $expected = hash('sha512', $orderId.$statusCode.$grossAmount.$key);
+            if (hash_equals($expected, $providedSignatureKey)) {
+                return true;
+            }
+        }
 
-        return hash_equals($expected, $providedSignatureKey);
+        return false;
     }
 
     /**

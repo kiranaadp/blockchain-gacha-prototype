@@ -1,27 +1,34 @@
-# Evidence: Midtrans Sandbox Settlement Experiment (Phase 3.3)
+# Evidence: Midtrans Sandbox Settlement Experiment (Phase 3.3.1)
 
 ## 1. Ringkasan Status
-- **Create QRIS / BCA VA (Live Sandbox API)**: **PASS** (`201 pending`)
-- **Complete Sandbox Payment & Live Webhook Settlement**: **BLOCKED**
-- **Automated Webhook & Ledger Security Suite (PHPUnit `Http::fake`)**: **PASS**
+- **BCA Virtual Account Settlement (Live Sandbox + Tunnel + Webhook)**: **PASS (`COMPLETED`)**
+- **Webhook Idempotency & Duplicate Replay (Live Payload)**: **PASS (`COMPLETED`)**
+- **QRIS Sandbox Settlement**: **BLOCKED** (Charge & pending webhook **PASS**; Midtrans QRIS Sandbox Simulator mengembalikan `"Transaction is unsuccessful."`)
 
-## 2. Konfigurasi Sandbox yang Diaudit
-- `MIDTRANS_IS_PRODUCTION=false`
-- `MIDTRANS_SERVER_KEY`: terkonfigurasi di `backend/.env` (diredaksi)
-- `MIDTRANS_CLIENT_KEY`: terkonfigurasi di `backend/.env` (diredaksi)
-- Endpoint webhook Laravel: `POST /api/v1/webhooks/midtrans` (`MidtransWebhookController`)
-- Verifikasi signature: `SHA-512(order_id + status_code + gross_amount + server_key)` + verifikasi silang Status API `GET /v2/{order_id}/status` (order_id, `gross_amount`, `currency`).
+## 2. Tabel Perbandingan Tahap (BCA VA vs QRIS)
 
-## 3. Bukti Order Live Sandbox (`api.sandbox.midtrans.com`)
-| Order ID | Metode | Nominal | Charge HTTP / Status | Status API | Keterangan |
-| :--- | :--- | ---: | :--- | :--- | :--- |
-| `GCH-QA-QRIS-20261213071724` | `qris` | Rp15.000 | `201` (`pending`) | `pending` | Mengembalikan `qr_code_url`, `qr_string`, `expires_at` (`2026-12-13 14:32:23`) |
-| `GCH-QA-VA-20261213071724` | `va` (`bca`) | Rp25.000 | `201` (`pending`) | `pending` | Mengembalikan `bank_code: bca`, `va_number`, `expires_at` (`2026-12-14 14:17:25`) |
-| `GCH-SBX-20261210191956-8b5b32` | `va` (`bca`) | Rp10.000 | `201` (`pending`) | `pending` | Order awal verifikasi `MidtransService` |
+| Tahap | BCA VA (`GCH-20261213-PNDOPLD4`) | QRIS (`GCH-20261213-CUIT3YYQ` / `JSNUUGGC`) |
+| :--- | :--- | :--- |
+| **Charge berhasil** | **PASS** (`201 pending`, Rp10.000) | **PASS** (`201 pending`, Rp10.000) |
+| **Simulator payment completed** | **PASS** (via `simulator.sandbox.midtrans.com/bca/va/index`) | **BLOCKED** (simulator mengembalikan `"Transaction is unsuccessful."`) |
+| **Midtrans status settlement** | **PASS** (`transaction_status = settlement`, `2026-12-13 18:25:22`) | **FAIL / BLOCKED** (tetap `pending` / `expire`) |
+| **Webhook diterima** | **PASS** (`PaymentWebhookEvent` ID `4` via Cloudflare HTTPS tunnel) | **PASS** (hanya event `pending` / `expire`) |
+| **Signature valid** | **PASS** (`signature_valid = true`) | **PASS** (`signature_valid = true` untuk event `pending`/`expire`) |
+| **Status API verified** | **PASS** (`status_api_verified = true`, `currency = IDR`, `gross_amount = 10000.00`) | **PASS** (terverifikasi `pending`/`expire`) |
+| **Wallet credit** | **PASS** (`TOPUP_CREDIT` ID `24`, saldo `0` → `10000`) | **BLOCKED** (tidak ada settlement, saldo tidak dikredit untuk QRIS) |
+| **Duplicate webhook aman** | **PASS** (2× replay HTTP `200`, `already_processed = true`, saldo tetap `10000`, `TOPUP_CREDIT = 1`) | **PASS (PHPUnit `Http::fake`)** |
 
-## 4. Hambatan (`BLOCKED`) & Langkah Lanjutan
-1. Tidak ada HTTPS tunnel (`ngrok` / `cloudflared`) yang terpasang untuk mengekspos `/api/v1/webhooks/midtrans` dari localhost ke server Midtrans Sandbox.
-2. Pembayaran belum diselesaikan melalui Midtrans Sandbox Payment Simulator sehingga `transaction_status` masih `pending` (saldo wallet belum berubah — sesuai aturan keamanan bahwa `201 pending` bukan settlement).
-3. **Langkah konkret untuk membuka blokir**:
-   - Jalankan tunnel HTTPS lokal (mis. `ngrok http 8000`) dan daftarkan `<tunnel_url>/api/v1/webhooks/midtrans` pada Payment Notification URL di Midtrans Sandbox Dashboard.
-   - Buat order top-up dari `/wallet`, selesaikan pembayaran di `https://simulator.sandbox.midtrans.com`, lalu verifikasi status `SETTLED` dan penambahan saldo `WalletLedger` (`TOPUP_CREDIT`) tepat 1 kali.
+## 3. Rincian Bukti Settlement BCA VA (`GCH-20261213-PNDOPLD4`)
+- **Order ID**: `GCH-20261213-PNDOPLD4` (`va`, `bca`, `Rp10.000`)
+- **Status Awal**: `PENDING` (`provider_status = pending`)
+- **Settlement Time**: `2026-12-13T11:55:26+00:00` (`processed_at` webhook `PaymentWebhookEvent` ID `4`)
+- **Status Akhir**: `local_status = SETTLED`, `provider_status = settlement`
+- **Wallet (`id = 9`)**:
+  - Saldo sebelum: `Rp0`
+  - Saldo sesudah: `Rp10.000` (selisih `+Rp10.000`)
+  - Entri `WalletLedger`: `1` entri `TOPUP_CREDIT` (`idempotency_key: topup:GCH-20261213-PNDOPLD4`)
+- **Uji Replay Duplikat**: 2 kali pengiriman ulang payload settlement asli → kedua respons HTTP `200` (`already_processed: true`), saldo tetap `Rp10.000`, jumlah `TOPUP_CREDIT` tetap `1`.
+
+## 4. Temuan Teknis & Perbaikan Selama Eksperimen
+1. **Dukungan Dual Server Key (`MIDTRANS_WEBHOOK_SERVER_KEY`)**: Pada portal Midtrans Sandbox terbaru, Core API (`/v2/charge` & `/v2/{id}/status`) memakai key `SB-Mid-server-...` sedangkan webhook signature ditandatangani dengan key `Mid-server-...`. `MidtransService::verifyWebhookSignature()` dan `config/services.php` kini mendukung `MIDTRANS_WEBHOOK_SERVER_KEY` (opsional, fallback ke `MIDTRANS_SERVER_KEY`).
+2. **Panjang Kolom `processing_status` di MySQL**: Migrasi `2026_12_13_000004_widen_payment_webhook_processing_status.php` memperlebar `payment_webhook_events.processing_status` dari `VARCHAR(24)` menjadi `VARCHAR(64)` agar status `REJECTED_INVALID_SIGNATURE` (26 karakter) tidak memicu `SQLSTATE[22001]` di MySQL.

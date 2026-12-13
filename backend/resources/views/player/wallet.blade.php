@@ -145,6 +145,10 @@
 
             <div id="pi-qris-box" class="hidden flex flex-col items-center gap-2 py-2">
                 <img id="pi-qris-img" src="" alt="QRIS Payment Code" class="w-48 h-48 rounded border border-outline-variant bg-white object-contain p-2">
+                <button id="pi-copy-qris-url-btn" type="button" data-copy-text="" data-copy-label="Salin URL QRIS"
+                        class="min-h-[34px] px-3 rounded border border-outline-variant bg-surface-container-low font-label text-xs font-semibold text-on-surface hover:border-secondary">
+                    Salin URL QRIS
+                </button>
                 <p class="font-body text-[11px] text-on-surface-variant text-center">Pindai QRIS melalui simulator/aplikasi Midtrans Sandbox. Saldo tidak berubah sebelum status settlement.</p>
             </div>
 

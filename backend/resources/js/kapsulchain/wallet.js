@@ -17,6 +17,7 @@ export function initWalletPage() {
     const piAmount = document.getElementById('pi-amount');
     const piQrisBox = document.getElementById('pi-qris-box');
     const piQrisImg = document.getElementById('pi-qris-img');
+    const piCopyQrisUrlBtn = document.getElementById('pi-copy-qris-url-btn');
     const piQrisStringBox = document.getElementById('pi-qris-string-box');
     const piQrisString = document.getElementById('pi-qris-string');
     const piCopyQrisBtn = document.getElementById('pi-copy-qris-btn');
@@ -68,6 +69,7 @@ export function initWalletPage() {
     function resetInstructionDisplay() {
         piQrisBox?.classList.add('hidden');
         piQrisImg?.removeAttribute('src');
+        piCopyQrisUrlBtn?.setAttribute('data-copy-text', '');
         piQrisStringBox?.classList.add('hidden');
         if (piQrisString) piQrisString.textContent = '-';
         piCopyQrisBtn?.setAttribute('data-copy-text', '');
@@ -116,6 +118,7 @@ export function initWalletPage() {
             if (qrisUrl) {
                 piQrisBox?.classList.remove('hidden');
                 if (piQrisImg) piQrisImg.src = qrisUrl;
+                piCopyQrisUrlBtn?.setAttribute('data-copy-text', qrisUrl);
             } else if (qrisString) {
                 piQrisStringBox?.classList.remove('hidden');
                 if (piQrisString) piQrisString.textContent = qrisString;

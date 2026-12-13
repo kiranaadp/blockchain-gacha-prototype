@@ -612,4 +612,68 @@ class MidtransIntegrationTest extends TestCase
             ->assertStatus(403)
             ->assertJsonPath('error.code', 'NOT_AUTHORIZED');
     }
+
+    public function test_webhook_supports_separate_webhook_server_key_and_stores_rejected_status(): void
+    {
+        $token = $this->registerUser('dual-key@example.com');
+
+        Http::fake([
+            'https://api.sandbox.midtrans.com/v2/charge' => Http::response([
+                'status_code' => '201',
+                'transaction_id' => 'mid-tx-dual-001',
+                'transaction_status' => 'pending',
+                'expiry_time' => '2026-12-14 18:00:00',
+                'va_numbers' => [['bank' => 'bca', 'va_number' => '23808111222333']],
+            ], 201),
+            'https://api.sandbox.midtrans.com/v2/*/status' => function ($request) {
+                preg_match('#/v2/([^/]+)/status#', $request->url(), $m);
+
+                return Http::response([
+                    'status_code' => '200',
+                    'order_id' => $m[1] ?? '',
+                    'gross_amount' => '10000.00',
+                    'currency' => 'IDR',
+                    'transaction_status' => 'settlement',
+                    'fraud_status' => 'accept',
+                ], 200);
+            },
+        ]);
+
+        $orderId = (string) $this->withToken($token)
+            ->withHeader('Idempotency-Key', 'topup-dual-001')
+            ->postJson('/api/v1/topups', [
+                'amount' => 10000,
+                'payment_method' => 'va',
+                'bank_code' => 'bca',
+            ])
+            ->assertStatus(201)
+            ->json('data.order_id');
+
+        Config::set('services.midtrans.webhook_server_key', 'Mid-server-WEBHOOK-SIGNING-KEY');
+
+        // Invalid signature stores 26-char REJECTED_INVALID_SIGNATURE cleanly
+        $this->postJson('/api/v1/webhooks/midtrans', [
+            'order_id' => $orderId,
+            'status_code' => '200',
+            'gross_amount' => '10000.00',
+            'transaction_status' => 'settlement',
+            'signature_key' => 'invalid-sig',
+        ])->assertStatus(403);
+
+        $this->assertDatabaseHas('payment_webhook_events', [
+            'order_id' => $orderId,
+            'processing_status' => 'REJECTED_INVALID_SIGNATURE',
+        ]);
+
+        // Valid webhook signed with webhook_server_key settles order & credits wallet once
+        $validSig = hash('sha512', $orderId.'20010000.00Mid-server-WEBHOOK-SIGNING-KEY');
+        $this->postJson('/api/v1/webhooks/midtrans', [
+            'order_id' => $orderId,
+            'status_code' => '200',
+            'gross_amount' => '10000.00',
+            'currency' => 'IDR',
+            'transaction_status' => 'settlement',
+            'signature_key' => $validSig,
+        ])->assertOk()->assertJsonPath('data.status', 'SETTLED');
+    }
 }
