@@ -183,3 +183,32 @@ Selain tes mock/unit, harness broker TCP Aedes (`iot/mqtt-e2e/qos1-broker-harnes
    - Firmware ESP32 mendukung transport TLS (`WiFiClientSecure` + `MQTT_CA_CERT` saat `MQTT_USE_TLS = true`).
    - CI otomatis tersedia melalui `.github/workflows/ci.yml` (Hardhat test/typecheck, Laravel PHPUnit + broker TCP Aedes, serta PlatformIO build `pio run` — Run `#48630071768` selesai `success` pada seluruh 3 job).
 5. **Perangkat Fisik, Settlement Sandbox & Antarmuka Pengguna**: Host Windows ini belum memiliki `pio` (PlatformIO CLI) atau board ESP32 fisik terpasang sehingga build firmware lokal & uji aktuator/IR fisik belum dijalankan di host ini (build `pio run` dikonfigurasi di GitHub Actions CI). Transaksi live Midtrans Sandbox (`GCH-SBX-20261210191956-8b5b32`) sudah lolos `charge` dan `status` API (`201 pending`), sedangkan settlement akhir di simulator web Midtrans + aplikasi UI frontend (mockup naskah) tetap di luar cakupan eksekusi host lokal.
+
+---
+
+## 6. Automated Browser E2E & Negative Transaction Verification
+
+### A. Ringkasan Eksekusi CI & Pengujian Terkini
+- **Commit Baseline**: `9b7cc20c4a087ad43cfc06cd23b311062c3b93e5`
+- **GitHub Actions Run**: [`49086884252`](https://github.com/kiranaadp/blockchain-gacha-prototype/actions/runs/49086884252) (`completed — success` pada seluruh 3 job):
+  - `Smart Contracts (Hardhat 3 + TypeScript)`: `completed — success` (`20 passing: 11 solidity, 9 nodejs`)
+  - `Backend Laravel + Real TCP MQTT Broker`: `completed — success` (Vite production build + PHPUnit `38 tests, 600 assertions` + Playwright Browser E2E `4 passed` + artifact upload)
+  - `IoT ESP32 Firmware Build (PlatformIO) & MQTT QoS 1 Self-Test`: `completed — success` (`pio run` & `qos1-broker-harness.mjs --self-test` `passed: true`)
+- **Artefak Workflow**: `playwright-e2e-artifacts` (`704.155 bytes`) berisi 13 screenshot halaman pemain (`01-splash.png` s.d. `13-profile.png` pada viewport `390×844`) dan `test-results` dari Playwright.
+
+### B. Pemisahan Jenis Pengujian & Cakupan Skenario
+
+| Kategori Pengujian | Status | Cakupan & Catatan Bukti |
+| :--- | :--- | :--- |
+| **Automated Unit & Integration Tests (PHPUnit)** | **PASS** | `38 tests, 600 assertions` — mencakup autentikasi session, ledger integer IDR, kriptografi `viem` aktual (10 kasus negatif signer & EIP-712), traceability Pull ID, keamanan webhook Midtrans (`Http::fake`), dan MQTT QoS 1 (`aedes`). |
+| **Automated Smart Contract Tests (Hardhat)** | **PASS** | `20 passing` (`11 solidity`, `9 nodejs`) — termasuk Timelock 300s, fuzz prize mapping, dan kompatibilitas dual-signature `relayer-cli.mjs`. |
+| **Browser E2E dengan Test Wallet (`kapsulchain.spec.mjs`)** | **PASS** | `4 passed` pada Chromium headless (`390×844`, `360×800`, `1280×800`): (1) Splash/Onboarding/Auth/Dashboard/Profile/Logout, (3 & 4) Signer link (`personal_sign`) → Device Session → Scan QR → Pull Confirm (`eth_signTypedData_v4`) → `RESERVED` → Receipt → Result → History → Public Verify, (5) Negative tests. **Catatan**: Tidak mengeksekusi transaksi VRF on-chain live. |
+| **UI Simulation (`page.route` pada Wallet E2E)** | **PASS (UI Only)** | Skenario 2 memverifikasi tampilan QRIS `qr_string` fallback, BCA VA, tombol salin, dan reset instruksi lama memakai `page.route`. **Bukan** bukti settlement Midtrans sungguhan. |
+| **Live Midtrans Sandbox API (`charge` & `status`)** | **PASS (Pending Only)** | QRIS (`GCH-QA-QRIS-20261213071724`) & BCA VA (`GCH-QA-VA-20261213071724`) terverifikasi `201 pending` via `api.sandbox.midtrans.com`. Live external settlement via simulator pembayaran berstatus **BLOCKED**. |
+| **Live VRF Testnet via Browser App** | **BLOCKED** | `RELAYER_PRIVATE_KEY` & `BACKEND_SIGNER_KEY` belum terkonfigurasi pada `backend/.env` untuk alur aplikasi browser (bukti VRF live terpisah tercatat di Bagian 4C). |
+| **Physical Hardware Testing (ESP32 + IR Sensor)** | **NOT TESTED** | Build firmware `pio run` lulus di CI, namun pengujian aktuator motor dan sensor IR pada board ESP32 fisik belum dilakukan. |
+
+### C. Verifikasi Negatif Transaksi (Database-Verified di SQLite Terisolasi)
+Pengujian negatif pada Scenario 5 (`backend/tests/e2e/kapsulchain.spec.mjs`) memeriksa langsung kondisi database SQLite terisolasi (`backend/database/playwright.sqlite`):
+1. **Invalid Machine Nonce (`invalid-nonce-999`)**: Ditolak backend (`422`), `pulls_count = 0`, `available_balance = 50000` (tidak berkurang), `reserved_balance = 0`, `PULL_RESERVE` ledger `= 0`, dan outbox `SUBMIT_DRAW_ONCHAIN = 0`.
+2. **Pembatalan Tanda Tangan EIP-712 (`code: 4001`)**: Pull tetap tercatat sebagai `PREPARED` (`target_pull_status = 'PREPARED'`), `available_balance = 50000` (tidak berkurang), `reserved_balance = 0`, `PULL_RESERVE` ledger untuk `pull_id` tersebut `= 0`, dan outbox `SUBMIT_DRAW_ONCHAIN` untuk `pull_id` tersebut `= 0`.

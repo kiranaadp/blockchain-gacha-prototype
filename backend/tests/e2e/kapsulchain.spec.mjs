@@ -109,6 +109,40 @@ function seedPlayerBalance(email, amountIdr) {
     });
 }
 
+function queryPlayerDbState(email, pullId = null) {
+    const dbPath = path.join(process.cwd(), 'database', 'playwright.sqlite');
+    const phpCode = `
+        require 'vendor/autoload.php';
+        $app = require 'bootstrap/app.php';
+        $app->make(Illuminate\\Contracts\\Console\\Kernel::class)->bootstrap();
+        $u = App\\Models\\User::where('email', $argv[1])->firstOrFail();
+        $w = App\\Models\\Wallet::where('user_id', $u->id)->firstOrFail();
+        $pullIds = App\\Models\\Pull::where('user_id', $u->id)->pluck('pull_id')->all();
+        $targetPullId = $argv[2] ?? '';
+        $targetPull = $targetPullId !== '' ? App\\Models\\Pull::where('pull_id', $targetPullId)->first() : null;
+        $reserveCount = $targetPullId !== ''
+            ? App\\Models\\WalletLedger::where('wallet_id', $w->id)->where('entry_type', 'PULL_RESERVE')->where('reference_id', $targetPullId)->count()
+            : App\\Models\\WalletLedger::where('wallet_id', $w->id)->where('entry_type', 'PULL_RESERVE')->count();
+        $outboxCount = $targetPullId !== ''
+            ? App\\Models\\OutboxMessage::where('event_type', 'SUBMIT_DRAW_ONCHAIN')->where('aggregate_id', $targetPullId)->count()
+            : (count($pullIds) > 0 ? App\\Models\\OutboxMessage::where('event_type', 'SUBMIT_DRAW_ONCHAIN')->whereIn('aggregate_id', $pullIds)->count() : 0);
+        echo json_encode([
+            'available_balance' => (int) $w->available_balance,
+            'reserved_balance' => (int) $w->reserved_balance,
+            'pulls_count' => count($pullIds),
+            'target_pull_status' => $targetPull?->status,
+            'reserve_ledger_count' => $reserveCount,
+            'outbox_draw_count' => $outboxCount,
+        ]);
+    `;
+    const out = execFileSync('php', ['-r', phpCode, email, pullId || ''], {
+        cwd: process.cwd(),
+        env: { ...process.env, DB_CONNECTION: 'sqlite', DB_DATABASE: dbPath },
+        encoding: 'utf8',
+    });
+    return JSON.parse(out.trim());
+}
+
 async function installTestEthereumProvider(page, { privateKey = TEST_PLAYER_KEY, rejectSign = false } = {}) {
     const account = privateKeyToAccount(privateKey);
 
@@ -409,13 +443,24 @@ test.describe('KapsulChain Player Application Browser E2E', () => {
         await page.locator('#link-signer-btn').click();
         await expect(page.locator('#signer-success')).toBeVisible({ timeout: 15_000 });
 
-        // 1. Invalid machine nonce rejected
+        // 1. Invalid machine nonce rejected (and leaves DB balances/pulls/outbox untouched)
+        const beforeInvalid = queryPlayerDbState(email);
+        expect(beforeInvalid.available_balance).toBe(50000);
+        expect(beforeInvalid.reserved_balance).toBe(0);
+
         await page.goto('/pull/confirmation?machine_id=GACHA-001&machine_nonce=invalid-nonce-999&config_version=1');
         await page.locator('#initiate-pull-btn').click();
         await expect(page.locator('#pull-error')).toBeVisible({ timeout: 15_000 });
         await expect(page).toHaveURL(/\/pull\/confirmation/);
 
-        // 2. User cancels EIP-712 signature -> stays PREPARED, NOT RESERVED
+        const afterInvalid = queryPlayerDbState(email);
+        expect(afterInvalid.pulls_count).toBe(0);
+        expect(afterInvalid.available_balance).toBe(50000);
+        expect(afterInvalid.reserved_balance).toBe(0);
+        expect(afterInvalid.reserve_ledger_count).toBe(0);
+        expect(afterInvalid.outbox_draw_count).toBe(0);
+
+        // 2. User cancels EIP-712 signature -> Pull stays PREPARED, zero balance reservation, zero outbox draw event
         const sessionRes = await request.post('http://127.0.0.1:8011/api/v1/device/v1/machines/GACHA-001/sessions', {
             headers: { 'X-Device-Auth': DEVICE_SECRET },
         });
@@ -436,6 +481,15 @@ test.describe('KapsulChain Player Application Browser E2E', () => {
         await page.locator('#initiate-pull-btn').click();
         await expect(page.locator('#pull-partial-state')).toBeVisible({ timeout: 15_000 });
         await expect(page.locator('#partial-pull-id')).toHaveText(/^0x[0-9a-f]{64}$/);
+        const cancelledPullId = (await page.locator('#partial-pull-id').textContent())?.trim();
+
+        const afterCancel = queryPlayerDbState(email, cancelledPullId);
+        expect(afterCancel.target_pull_status).toBe('PREPARED');
+        expect(afterCancel.available_balance).toBe(50000);
+        expect(afterCancel.reserved_balance).toBe(0);
+        expect(afterCancel.reserve_ledger_count).toBe(0);
+        expect(afterCancel.outbox_draw_count).toBe(0);
+
         expect(errors).toEqual([]);
     });
 });

@@ -12,7 +12,14 @@ blockchain-gacha-prototype/
 └── docs/        # Bukti eksekusi pengujian & transaksi testnet Base Sepolia
 ```
 
-> **Bukti Pengujian & Testnet**: Lihat [docs/VERIFICATION_EVIDENCE.md](./docs/VERIFICATION_EVIDENCE.md) untuk output aktual `hardhat test` (20 passing), `phpunit` (16 tests, 316 assertions), simulasi 100 draw + duplikasi refund, serta tx hash live Chainlink VRF v2.5 di Base Sepolia.
+> **Bukti Pengujian & CI Terbaru**:
+> - **Smart Contracts (`hardhat test`)**: `20 tests passing` (`11 solidity`, `9 nodejs`)
+> - **Backend Laravel (`phpunit`)**: `38 tests, 600 assertions`
+> - **Browser E2E (`playwright test`)**: `4 tests passed` (bagian dari pipeline GitHub Actions CI; screenshot & test results diunggah sebagai workflow artifacts `playwright-e2e-artifacts`)
+> - **IoT ESP32 & MQTT**: PlatformIO firmware build (`pio run`) di CI dan MQTT QoS 1 broker self-test (`passed: true`) berhasil
+> - **GitHub Actions CI Run**: [Run #49086884252](https://github.com/kiranaadp/blockchain-gacha-prototype/actions/runs/49086884252) (`3/3 jobs success`)
+>
+> Lihat [docs/VERIFICATION_EVIDENCE.md](./docs/VERIFICATION_EVIDENCE.md) untuk rincian bukti transaksi testnet Base Sepolia, verifikasi kriptografi, serta batasan pengujian, dan [docs/KAPSULCHAIN_LARAVEL_INTEGRATION.md](./docs/KAPSULCHAIN_LARAVEL_INTEGRATION.md) untuk dokumentasi aplikasi pemain Laravel 13.
 
 ## Pembagian Tanggung Jawab
 
