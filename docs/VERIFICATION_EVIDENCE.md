@@ -316,3 +316,26 @@ Evidence pada baseline ini mendukung:
 - Keamanan settlement dan *idempotency* webhook **Midtrans** (berbasis `MIDTRANS_SIGNATURE_SECRET_KEY` dengan prioritas ketat, evidence Sandbox BCA VA, serta automated tests).
 
 Baseline ini **tidak** mengklaim keberhasilan pengeluaran kapsul fisik maupun efektivitas usability karena kedua aspek tersebut belum diuji.
+
+
+---
+
+## 9. MySQL/InnoDB Wallet Concurrency Verification
+
+A dedicated MySQL integration suite was added separately from the existing SQLite in-memory PHPUnit suite. It runs against MySQL 8.4 with InnoDB and uses independent PHP worker processes with separate database connections.
+
+- **Test class**: `backend/tests/Integration/MySql/WalletLedgerConcurrencyTest.php`
+- **Worker**: `backend/tests/Support/mysql-wallet-concurrency-worker.php`
+- **Configuration**: `backend/phpunit.mysql.xml`
+- **CI Run #21**: [49205743384](https://github.com/kiranaadp/blockchain-gacha-prototype/actions/runs/49205743384) — **SUCCESS**, 3/3 workflow jobs passed.
+- **Detailed evidence**: [mysql-wallet-concurrency-ci.md](evidence/mysql-wallet-concurrency-ci.md).
+
+### Scenarios verified
+
+1. A normal IDR 10,000 reservation against an IDR 10,000 balance creates one reservation ledger entry.
+2. One hundred separate IDR 10,000 reservation attempts against an IDR 5,000 balance are rejected without changing the balance or creating ledger entries.
+3. Thirty groups of ten concurrent workers compete for an IDR 10,000 balance. Each group produces one successful reservation and nine insufficient-balance rejections.
+4. Thirty groups of ten concurrent workers compete for an IDR 50,000 balance. Each group produces five successful reservations and five insufficient-balance rejections.
+5. Thirty groups of ten concurrent retries use the same Pull ID and idempotency key within each group. Each group returns one shared ledger entry and creates only one reservation.
+
+The suite verifies the tested balance invariants under MySQL/InnoDB concurrency. It does not establish correctness for every deployment, isolation, deadlock, or production-load condition. The original PHPUnit suite remains separate and continues to use SQLite in-memory.
