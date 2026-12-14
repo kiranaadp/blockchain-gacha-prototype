@@ -339,3 +339,30 @@ A dedicated MySQL integration suite was added separately from the existing SQLit
 5. Thirty groups of ten concurrent retries use the same Pull ID and idempotency key within each group. Each group returns one shared ledger entry and creates only one reservation.
 
 The suite verifies the tested balance invariants under MySQL/InnoDB concurrency. It does not establish correctness for every deployment, isolation, deadlock, or production-load condition. The original PHPUnit suite remains separate and continues to use SQLite in-memory.
+
+
+---
+
+## 9. Addendum: Extended MySQL and Prize-Mapping Verification (14 December 2026)
+
+### A. MySQL 8.4/InnoDB extended suite
+
+GitHub Actions [Run #25](https://github.com/kiranaadp/blockchain-gacha-prototype/actions/runs/49211340840) completed successfully in all three jobs. The dedicated MySQL 8.4/InnoDB suite reported **2 tests, 966 assertions, all passing**. It includes the existing 30-group concurrent wallet reservation scenarios and a new 100-replay synthetic settlement webhook test.
+
+The webhook replay test sends the same signed settlement payload 100 times to the Laravel webhook endpoint. The provider Status API response is supplied by Laravel Http::fake while the actual database operations run against MySQL/InnoDB. All 100 endpoint responses return HTTP 200; the first reports `already_processed = false`, the remaining 99 report `true`; the wallet receives one IDR 10,000 TOPUP_CREDIT and one webhook event row. This is a MySQL-backed application integration test, not 100 live Midtrans transactions or 100 provider-originated webhook deliveries.
+
+Full test details are recorded in [mysql-wallet-concurrency-ci.md](evidence/mysql-wallet-concurrency-ci.md).
+
+### B. Deterministic 10,000-vector prize-mapping distribution check
+
+The script `contracts/scripts/evaluate-prize-distribution.mjs` was executed in the Smart Contracts CI job. For local reference weights 50/30/15/5, observed counts were 4,990, 3,071, 1,441, and 498. The goodness-of-fit result was `chi-square = 4.029`, `df = 3`, and approximate `p = 0.25834963` at `alpha = 0.05`.
+
+The words were generated deterministically from SHA-256 test labels. They are not Chainlink VRF samples. The non-significant result does not prove fairness, unpredictability, or cryptographic security, and the local v2 reference configuration is not asserted to be the currently active Base Sepolia configuration. The complete method and interpretation are documented in [prize-mapping-distribution.md](evidence/prize-mapping-distribution.md).
+
+### C. Repeatable live VRF runner
+
+A batch runner has been added at `contracts/scripts/testnet-vrf-batch.ts`, invoked with `npm run vrf:batch`. It defaults to 30 sequential Base Sepolia draws and records Pull IDs, request/fulfillment transaction data, latency, prize re-verification, and Chainlink subscription LINK/native balance deltas. It has not yet been executed. It requires the authorized relayer key, contract address, subscription ID, and sufficient testnet subscription funding. It does not integrate Midtrans payment or debit a Laravel wallet. See [vrf-repeat-experiment-procedure.md](evidence/vrf-repeat-experiment-procedure.md).
+
+### D. Remaining boundaries
+
+Repeated live VRF measurements, integrated payment-to-draw using the same settled payment balance, production cost measurement, empirical baseline benchmarking, participant-based usability evaluation, successful QRIS settlement, and physical ESP32 testing remain unverified. Do not describe these as completed results.
