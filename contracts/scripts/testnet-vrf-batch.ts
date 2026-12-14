@@ -1,7 +1,7 @@
 import { randomBytes } from "node:crypto";
 import { writeFileSync } from "node:fs";
 import { performance } from "node:perf_hooks";
-import { keccak256, stringToHex } from "viem";
+import { keccak256, parseAbi, stringToHex } from "viem";
 import { generatePrivateKey, privateKeyToAccount } from "viem/accounts";
 import { network } from "hardhat";
 
@@ -65,6 +65,17 @@ const backendSigner = process.env.BACKEND_SIGNER_KEY?.trim()
   : relayer.account;
 
 const gacha = await viem.getContractAt("GachaAuditDraw", contractAddress);
+const coordinatorAddress = await gacha.read.s_vrfCoordinator();
+const subscriptionId = BigInt(requiredEnv("VRF_SUBSCRIPTION_ID"));
+const coordinatorAbi = parseAbi([
+  "function getSubscription(uint256 subId) external view returns (uint96 balance, uint96 nativeBalance, uint64 reqCount, address owner, address[] consumers)",
+]);
+const readSubscription = async () => publicClient.readContract({
+  address: coordinatorAddress,
+  abi: coordinatorAbi,
+  functionName: "getSubscription",
+  args: [subscriptionId],
+});
 const activeConfigVersion = await gacha.read.activeConfigVersion();
 if (activeConfigVersion === 0n) throw new Error("No active prize configuration is available.");
 
@@ -138,6 +149,7 @@ for (let index = 0; index < sampleCount; index += 1) {
 
   const startedAt = new Date().toISOString();
   const started = performance.now();
+  const subscriptionBefore = await readSubscription();
   let requestHash: `0x${string}` | null = null;
 
   try {
@@ -161,6 +173,7 @@ for (let index = 0; index < sampleCount; index += 1) {
     }
 
     if (!fulfilled) {
+      const subscriptionAfterTimeout = await readSubscription();
       const record = {
         sample: index + 1,
         status: "PENDING_OR_TIMEOUT",
@@ -170,6 +183,10 @@ for (let index = 0; index < sampleCount; index += 1) {
         request_block: requestReceipt.blockNumber.toString(),
         request_gas_used: requestReceipt.gasUsed.toString(),
         vrf_request_id: pending.vrfRequestId.toString(),
+        subscription_link_balance_before_juels: subscriptionBefore[0].toString(),
+        subscription_link_balance_after_juels: subscriptionAfterTimeout[0].toString(),
+        subscription_native_balance_before_wei: subscriptionBefore[1].toString(),
+        subscription_native_balance_after_wei: subscriptionAfterTimeout[1].toString(),
         timeout_ms: timeoutMs,
       };
       results.push(record);
@@ -195,6 +212,7 @@ for (let index = 0; index < sampleCount; index += 1) {
     const fulfillmentReceipt = await publicClient.getTransactionReceipt({
       hash: fulfillmentEvent.transactionHash,
     });
+    const subscriptionAfter = await readSubscription();
     const expectedPrize = await gacha.read.previewPrizeForRandomWord([
       draw.configVersion,
       draw.randomWord,
@@ -214,6 +232,12 @@ for (let index = 0; index < sampleCount; index += 1) {
       fulfillment_block: fulfillmentReceipt.blockNumber.toString(),
       fulfillment_gas_used: fulfillmentReceipt.gasUsed.toString(),
       fulfillment_effective_gas_price_wei: fulfillmentReceipt.effectiveGasPrice.toString(),
+      subscription_link_balance_before_juels: subscriptionBefore[0].toString(),
+      subscription_link_balance_after_juels: subscriptionAfter[0].toString(),
+      subscription_link_billed_juels: (subscriptionBefore[0] - subscriptionAfter[0]).toString(),
+      subscription_native_balance_before_wei: subscriptionBefore[1].toString(),
+      subscription_native_balance_after_wei: subscriptionAfter[1].toString(),
+      subscription_native_billed_wei: (subscriptionBefore[1] - subscriptionAfter[1]).toString(),
       vrf_request_id: draw.vrfRequestId.toString(),
       random_word: draw.randomWord.toString(),
       prize_id: draw.prizeId,
