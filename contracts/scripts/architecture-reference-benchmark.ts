@@ -193,7 +193,7 @@ async function measureHybrid(trial: number, save: boolean): Promise<void> {
   const pending = await gacha.read.getDraw([pullId]);
   if (pending.status !== 1) throw new Error(`Hybrid sample ${trial} did not reach PENDING.`);
 
-  const randomWord = BigInt(randomBytes(32).toString("hex") ? `0x${randomBytes(32).toString("hex")}` : "0x1");
+  const randomWord = BigInt(randomBytes32());
   const fulfillHash = await coordinator.write.fulfillRandomWordsWithOverride(
     [pending.vrfRequestId, gacha.address, [randomWord]],
   );
