@@ -1,0 +1,80 @@
+name: Manual Base Sepolia VRF Batch
+
+on:
+  workflow_dispatch:
+    inputs:
+      samples:
+        description: "Number of sequential VRF draws (1–50; use 30 for the planned run)"
+        required: true
+        default: "30"
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: live-base-sepolia-vrf-batch
+  cancel-in-progress: false
+
+jobs:
+  live-vrf-batch:
+    name: Live Base Sepolia VRF batch (authorized secrets required)
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    env:
+      VRF_BATCH_SAMPLES: ${{ inputs.samples }}
+      VRF_POLL_TIMEOUT_MS: "600000"
+      VRF_POLL_INTERVAL_MS: "3000"
+      VRF_BATCH_OUTPUT: vrf-batch-results.json
+      GACHA_CONTRACT_ADDRESS: ${{ secrets.GACHA_CONTRACT_ADDRESS }}
+      VRF_SUBSCRIPTION_ID: ${{ secrets.VRF_SUBSCRIPTION_ID }}
+      INITIAL_MACHINE_CODE: ${{ vars.INITIAL_MACHINE_CODE || 'GACHA-001' }}
+      BASE_SEPOLIA_RPC_URL: ${{ secrets.BASE_SEPOLIA_RPC_URL }}
+      DEPLOYER_PRIVATE_KEY: ${{ secrets.DEPLOYER_PRIVATE_KEY }}
+      BACKEND_SIGNER_KEY: ${{ secrets.BACKEND_SIGNER_KEY }}
+      TEST_PLAYER_PRIVATE_KEY: ${{ secrets.TEST_PLAYER_PRIVATE_KEY }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: contracts/package-lock.json
+      - name: Validate required secret presence without printing values
+        shell: bash
+        run: |
+          test -n "$BASE_SEPOLIA_RPC_URL" || { echo "Missing BASE_SEPOLIA_RPC_URL secret"; exit 1; }
+          test -n "$DEPLOYER_PRIVATE_KEY" || { echo "Missing DEPLOYER_PRIVATE_KEY secret"; exit 1; }
+          test -n "$GACHA_CONTRACT_ADDRESS" || { echo "Missing GACHA_CONTRACT_ADDRESS secret"; exit 1; }
+          test -n "$VRF_SUBSCRIPTION_ID" || { echo "Missing VRF_SUBSCRIPTION_ID secret"; exit 1; }
+          [[ "$VRF_BATCH_SAMPLES" =~ ^[0-9]+$ ]] && (( VRF_BATCH_SAMPLES >= 1 && VRF_BATCH_SAMPLES <= 50 )) || { echo "samples must be between 1 and 50"; exit 1; }
+      - name: Install dependencies
+        working-directory: contracts
+        run: npm ci
+      - name: Create ephemeral environment file
+        working-directory: contracts
+        shell: bash
+        run: |
+          umask 077
+          {
+            printf 'BASE_SEPOLIA_RPC_URL=%s\n' "$BASE_SEPOLIA_RPC_URL"
+            printf 'DEPLOYER_PRIVATE_KEY=%s\n' "$DEPLOYER_PRIVATE_KEY"
+          } > .env
+      - name: Verify contract network, machine, roles, config, and subscription
+        working-directory: contracts
+        run: npm run vrf:setup
+      - name: Execute repeated live VRF draws
+        working-directory: contracts
+        run: npm run vrf:batch
+      - name: Upload raw VRF evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: base-sepolia-vrf-batch-${{ github.run_id }}
+          path: contracts/vrf-batch-results.json
+          if-no-files-found: warn
+          retention-days: 90
+      - name: Remove ephemeral environment file
+        if: always()
+        working-directory: contracts
+        run: rm -f .env
