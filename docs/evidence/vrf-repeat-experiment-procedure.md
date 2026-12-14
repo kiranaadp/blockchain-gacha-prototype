@@ -54,7 +54,7 @@ Optional environment variables:
 | INITIAL_MACHINE_CODE | GACHA-001 | Registered machine code. |
 | VRF_SUBSCRIPTION_ID | required | Chainlink VRF v2.5 subscription ID used by the deployed contract. |
 
-The runner stops after a timed-out sample and preserves partial output. Review the pending request before retrying; do not blindly create another draw for the same business transaction.
+The runner stops after a timed-out sample and preserves partial output. Review the pending request before retrying; do not blindly create another draw for the same business transaction. For any cost analysis, retrieve the full Base request receipt fee including its L1 data component and keep it separate from the Chainlink subscription balance delta. Testnet token amounts are not production Rupiah costs; a production cost model requires mainnet fee observations and dated conversion assumptions.
 
 ## Evidence boundary
 
