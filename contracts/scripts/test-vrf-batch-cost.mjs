@@ -9,7 +9,7 @@ const directory = mkdtempSync(join(tmpdir(), "vrf-cost-unit-"));
 try {
   const input = join(directory, "fixture.json");
   const output = join(directory, "cost.json");
-  const sample = (sampleNo, requestL1Fee, linkBilled, fulfillmentL1Fee) => ({
+  const sample = (sampleNo, requestL1Fee, linkBilled, fulfillmentL1Fee, options = {}) => ({
     sample: sampleNo,
     status: "FULFILLED",
     pull_id: `0x${String(sampleNo).padStart(64, "0")}`,
@@ -20,13 +20,18 @@ try {
     fulfillment_effective_gas_price_wei: "1000000000",
     fulfillment_l1_fee_wei: fulfillmentL1Fee,
     subscription_link_billed_juels: linkBilled,
-    subscription_native_billed_wei: "0",
+    subscription_native_billed_wei: options.nativeBilled ?? "0",
+    coordinator_payment: options.coordinatorPayment ?? linkBilled,
+    coordinator_native_payment: options.nativePayment ?? false,
+    coordinator_fulfillment_success: true,
   });
   writeFileSync(input, JSON.stringify({
     samples: [
       sample(1, "1000000000000000", "1000000000000000000", "2000000000000000"),
       sample(2, "2000000000000000", "2000000000000000000", "3000000000000000"),
       sample(3, "1000000000000000", "-1", "2000000000000000"),
+      sample(4, "1000000000000000", "2000000000000000000", "2000000000000000", { coordinatorPayment: "1000000000000000000" }),
+      sample(5, "1000000000000000", "0", "2000000000000000", { nativePayment: true, nativeBilled: "1000000000000000000", coordinatorPayment: "1000000000000000000" }),
     ],
   }));
 
@@ -47,17 +52,20 @@ try {
   assert.equal(run.status, 0, run.stderr || run.stdout);
 
   const result = JSON.parse(readFileSync(output, "utf8"));
-  assert.equal(result.completed_samples, 3);
-  assert.equal(result.cost_rows_complete, 2);
-  assert.equal(result.cost_rows_incomplete, 1);
+  assert.equal(result.completed_samples, 5);
+  assert.equal(result.cost_rows_complete, 3);
+  assert.equal(result.cost_rows_incomplete, 2);
   assert.equal(result.rows[0].relayer_request_cost_idr, 1.1);
   assert.equal(result.rows[0].subscription_link_cost_idr, 100);
   assert.equal(result.rows[0].fulfillment_receipt_network_eth_informational_only, 0.0022);
   assert.equal(result.rows[0].indicative_total_idr, 101.1);
   assert.equal(result.rows[2].complete, false);
-  assert.equal(result.median_indicative_idr, 151.6);
+  assert.match(result.rows[3].reason, /does not reconcile exactly/);
+  assert.equal(result.rows[4].subscription_native_cost_idr, 1000);
+  assert.equal(result.rows[4].indicative_total_idr, 1001.1);
+  assert.equal(result.median_indicative_idr, 202.1);
 
-  console.log("VRF cost analyzer self-test passed: subscription billing is not double-counted and median is correct.");
+  console.log("VRF cost analyzer self-test passed: LINK/native billing reconciles to coordinator events, mismatches are excluded, and totals avoid double-counting.");
 } finally {
   rmSync(directory, { recursive: true, force: true });
 }
