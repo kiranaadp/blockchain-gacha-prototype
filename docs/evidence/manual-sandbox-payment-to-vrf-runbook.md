@@ -47,3 +47,15 @@ Demonstrate that a real Midtrans Sandbox BCA VA settlement credits a specific La
 ## Reporting boundary
 
 A live Sandbox payment and testnet draw are not production transactions. Report the number of completed integrated pulls and every failure/timeout. Do not combine this manual end-to-end measurement with the direct-contract VRF batch runner: they have different execution paths and timing boundaries. The MySQL application integration test uses mocked Midtrans and relayer dependencies and is not a substitute for this live run.
+
+
+## Current evidence reconciliation (14 December 2026)
+
+The repository has two relevant earlier live experiments, but they must not be joined into one integrated claim:
+
+- Midtrans BCA VA order `GCH-20261213-PNDOPLD4` settled and credited wallet ID 9 with one Rp10,000 `TOPUP_CREDIT` entry (see [midtrans-sandbox-settlement.md](midtrans-sandbox-settlement.md)).
+- The browser-to-Base-Sepolia VRF draw `0x61826b91999746345e5058d50e6f4828f5f32a92409c90fca07a08fa900c0ef0` used a separately injected Rp10,000 wallet test fixture (see [browser-vrf-testnet.md](browser-vrf-testnet.md)).
+
+The two earlier records do not prove that the BCA-settled wallet funded that VRF draw. The new MySQL application integration test passed CI Run #46, but it uses a mocked Midtrans Status API and mocked blockchain relayer. It verifies the Laravel/MySQL handoff from a simulated settlement to a reserved pull, not a live integrated settlement-to-VRF transaction.
+
+A live integrated run still requires an operator to create/settle a fresh BCA VA Sandbox top-up in the deployed app, use the same player and wallet for a signed pull, and capture the real request/fulfillment transactions and wallet reconciliation. Keep physical ESP32 testing out of this evidence path.
