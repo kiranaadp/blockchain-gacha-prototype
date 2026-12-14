@@ -63,7 +63,7 @@
       "source_file": "backend/tests/Integration/MySql/WalletLedgerConcurrencyTest.php",
       "test_method": "test_wallet_reservations_preserve_balance_invariants_under_mysql_concurrency",
       "workload": {
-        "_groups": 30,
+        "groups": 30,
         "workers_per_group": 10,
         "initial_available_balance_per_group_idr": 10000,
         "reservation_amount_idr": 10000
