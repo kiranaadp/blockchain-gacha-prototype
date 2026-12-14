@@ -75,6 +75,7 @@ const coordinatorAddress = await gacha.read.s_vrfCoordinator();
 const subscriptionId = BigInt(requiredEnv("VRF_SUBSCRIPTION_ID"));
 const coordinatorAbi = parseAbi([
   "function getSubscription(uint256 subId) external view returns (uint96 balance, uint96 nativeBalance, uint64 reqCount, address owner, address[] consumers)",
+  "event RandomWordsFulfilled(uint256 indexed requestId, uint256 outputSeed, uint256 indexed subId, uint96 payment, bool nativePayment, bool success, bool onlyPremium)",
 ]);
 const readSubscription = async () => publicClient.readContract({
   address: coordinatorAddress,
@@ -218,6 +219,26 @@ for (let index = 0; index < sampleCount; index += 1) {
     const fulfillmentReceipt = await publicClient.getTransactionReceipt({
       hash: fulfillmentEvent.transactionHash,
     });
+    const coordinatorFulfillmentEvents = await publicClient.getContractEvents({
+      address: coordinatorAddress,
+      abi: coordinatorAbi,
+      eventName: "RandomWordsFulfilled",
+      args: { requestId: draw.vrfRequestId },
+      fromBlock: fulfillmentReceipt.blockNumber,
+      toBlock: fulfillmentReceipt.blockNumber,
+      strict: true,
+    });
+    const coordinatorFulfillment = coordinatorFulfillmentEvents[0];
+    if (!coordinatorFulfillment) {
+      throw new Error("Coordinator RandomWordsFulfilled billing event was not found in the fulfillment receipt block.");
+    }
+    if (!coordinatorFulfillment.args.success) {
+      throw new Error("Coordinator RandomWordsFulfilled event reports success=false.");
+    }
+    if (coordinatorFulfillment.args.subId !== subscriptionId) {
+      throw new Error("Coordinator fulfillment event subscription ID does not match the configured subscription.");
+    }
+
     const subscriptionAfter = await readSubscription();
     const expectedPrize = await gacha.read.previewPrizeForRandomWord([
       draw.configVersion,
@@ -246,6 +267,12 @@ for (let index = 0; index < sampleCount; index += 1) {
       subscription_native_balance_before_wei: subscriptionBefore[1].toString(),
       subscription_native_balance_after_wei: subscriptionAfter[1].toString(),
       subscription_native_billed_wei: (subscriptionBefore[1] - subscriptionAfter[1]).toString(),
+      coordinator_request_id: coordinatorFulfillment.args.requestId.toString(),
+      coordinator_sub_id: coordinatorFulfillment.args.subId.toString(),
+      coordinator_payment: coordinatorFulfillment.args.payment.toString(),
+      coordinator_native_payment: coordinatorFulfillment.args.nativePayment,
+      coordinator_fulfillment_success: coordinatorFulfillment.args.success,
+      coordinator_only_premium: coordinatorFulfillment.args.onlyPremium,
       vrf_request_id: draw.vrfRequestId.toString(),
       random_word: draw.randomWord.toString(),
       prize_id: draw.prizeId,
