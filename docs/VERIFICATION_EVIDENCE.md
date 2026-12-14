@@ -374,7 +374,7 @@ Repeated live VRF measurements, integrated payment-to-draw using the same settle
 
 A dedicated MySQL test now exercises the same database wallet through this sequence: create a BCA VA top-up order; process a signed settlement webhook with the Midtrans Status API response mocked; verify the settlement credits the wallet; issue a machine session; prepare a pull; confirm the pull; and verify the exact same wallet moves IDR 10,000 from available to reserved balance and writes the draw-submission outbox record.
 
-The test uses the Laravel application routes and real MySQL/InnoDB persistence, but mocks Midtrans network responses and the blockchain relayer. It therefore validates the application/database handoff from a simulated settlement to a reserved pull. It is not a live Midtrans payment and does not submit a live Base Sepolia requestDraw/VRF transaction. Its CI result must be checked before citing it as passed.
+The test uses the Laravel application routes and real MySQL/InnoDB persistence, but mocks Midtrans network responses and the blockchain relayer. It therefore validates the application/database handoff from a simulated settlement to a reserved pull. It is not a live Midtrans payment and does not submit a live Base Sepolia requestDraw/VRF transaction. **CI Run #46 passed this test** as part of the MySQL suite (3 tests, 983 assertions).
 
 ### B. Active deployed prize configuration mapping test
 
@@ -396,3 +396,40 @@ Pre-registered methods are documented in `docs/evidence/comparative-benchmark-pr
 ### E. Manual live integrated run
 
 The manual execution checklist is available at [manual-sandbox-payment-to-vrf-runbook.md](evidence/manual-sandbox-payment-to-vrf-runbook.md). It requires one real Midtrans Sandbox BCA VA settlement, then sequential pulls against the same wallet, with every top-up, reservation, request, fulfillment, and balance reconciliation linked by IDs. It is a procedure only; no new live payment or integrated VRF run is claimed by this document.
+
+
+## 11. Addendum: CI-Verified Payment-to-Pull Integration and Benchmark Runners (14 December 2026)
+
+### A. Latest CI verification
+
+[GitHub Actions Run #46](https://github.com/kiranaadp/blockchain-gacha-prototype/actions/runs/49214296534) completed with all three jobs **SUCCESS** on commit `1e8f388bdd501186e45c64bb7fc3ee271bdcc41b`:
+
+- Smart contracts: build, TypeScript typecheck, **20 Hardhat tests passing** (11 Solidity, 9 NodeJS), and the deterministic 10,000-vector prize-mapping check.
+- Backend: **41 PHPUnit tests, 631 assertions**; MySQL/InnoDB suite **3 tests, 983 assertions**; Playwright browser E2E **4 tests passed**.
+- IoT: PlatformIO firmware build and MQTT QoS 1 broker self-test passed. This is a CI build/self-test only, not a physical ESP32 test.
+
+Playwright artifact: [playwright-e2e-artifacts](https://github.com/kiranaadp/blockchain-gacha-prototype/actions/runs/49214296534/artifacts/16718800068).
+
+### B. New MySQL payment-to-pull application integration test
+
+`PaymentToPullMySqlIntegrationTest` passed in the MySQL/InnoDB job. It creates a BCA VA top-up order through the Laravel API, processes a signed settlement webhook while mocking the Midtrans Status API response, verifies one wallet credit, creates a machine session, prepares and confirms a pull, and asserts the same wallet transitions from IDR 10,000 available to IDR 10,000 reserved with a pending chain outbox record.
+
+The Midtrans HTTP response and blockchain relayer are mocked. This is application/database integration evidence, not a live BCA VA payment, not an actual relayer submission, and not a live Base Sepolia VRF request. Do not combine it with the separate Midtrans and browser-VRF experiments described above.
+
+### C. Three-architecture reference benchmark
+
+A repeatable local benchmark has been added:
+- `backend/scripts/benchmark_database_only.php`: MySQL/InnoDB wallet reservation, CSPRNG prize mapping, and audit insert.
+- `contracts/contracts/CommitRevealReference.sol`: minimal commit-reveal research baseline.
+- `contracts/scripts/architecture-reference-benchmark.ts`: paired commit-reveal and hybrid EVM paths using a local Chainlink VRF coordinator mock.
+- CI is configured for 20 warm-ups and 100 measured samples per path and uploads the raw JSON outputs in the Playwright artifact.
+
+The benchmark is designed to separate the MySQL transaction timing boundary from local EVM timing. It must not be cited as a live-testnet or production performance comparison. Numeric local results are to be reported only after the new CI run validates both runners and the JSON outputs are checked. Live VRF fee, RPC and subscription costs are not part of this local benchmark.
+
+### D. Usability study materials
+
+The participant pack, consent language, facilitator instructions, seven task scenarios, SUS questionnaire, and anonymized 20-row response template have been added under `docs/evidence/`. No participant has been recruited or surveyed. Consequently there is still no empirical usability score or task-completion result.
+
+### E. Remaining live evidence boundary
+
+A live Midtrans-to-Base-Sepolia integrated payment-to-draw run, complete per-draw VRF fee attribution, and real participant usability results remain unverified. Physical ESP32 actuator/sensor testing remains excluded from the requested scope.
