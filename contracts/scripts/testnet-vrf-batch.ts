@@ -64,6 +64,12 @@ const backendSigner = process.env.BACKEND_SIGNER_KEY?.trim()
   ? privateKeyToAccount(process.env.BACKEND_SIGNER_KEY.trim() as `0x${string}`)
   : relayer.account;
 
+if (!playerAccount.signTypedData || !backendSigner.signTypedData) {
+  throw new Error("Both player and backend signer accounts must support local EIP-712 signing.");
+}
+const signPlayerTypedData = playerAccount.signTypedData.bind(playerAccount);
+const signBackendTypedData = backendSigner.signTypedData.bind(backendSigner);
+
 const gacha = await viem.getContractAt("GachaAuditDraw", contractAddress);
 const coordinatorAddress = await gacha.read.s_vrfCoordinator();
 const subscriptionId = BigInt(requiredEnv("VRF_SUBSCRIPTION_ID"));
@@ -140,10 +146,10 @@ for (let index = 0; index < sampleCount; index += 1) {
     deadline: latestBlock.timestamp + 600n,
   };
 
-  const playerSig = await playerAccount.signTypedData({
+  const playerSig = await signPlayerTypedData({
     domain, types: TYPES, primaryType: "PullAuthorization", message: auth,
   });
-  const backendSig = await backendSigner.signTypedData({
+  const backendSig = await signBackendTypedData({
     domain, types: TYPES, primaryType: "PullAuthorization", message: auth,
   });
 
