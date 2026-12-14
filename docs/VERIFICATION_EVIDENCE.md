@@ -366,3 +366,28 @@ A batch runner has been added at `contracts/scripts/testnet-vrf-batch.ts`, invok
 ### D. Remaining boundaries
 
 Repeated live VRF measurements, integrated payment-to-draw using the same settled payment balance, production cost measurement, empirical baseline benchmarking, participant-based usability evaluation, successful QRIS settlement, and physical ESP32 testing remain unverified. Do not describe these as completed results.
+
+
+## 10. Addendum: Integrated Payment-to-Pull Test and Prepared Evaluation Protocols (14 December 2026)
+
+### A. MySQL payment-to-pull application integration test
+
+A dedicated MySQL test now exercises the same database wallet through this sequence: create a BCA VA top-up order; process a signed settlement webhook with the Midtrans Status API response mocked; verify the settlement credits the wallet; issue a machine session; prepare a pull; confirm the pull; and verify the exact same wallet moves IDR 10,000 from available to reserved balance and writes the draw-submission outbox record.
+
+The test uses the Laravel application routes and real MySQL/InnoDB persistence, but mocks Midtrans network responses and the blockchain relayer. It therefore validates the application/database handoff from a simulated settlement to a reserved pull. It is not a live Midtrans payment and does not submit a live Base Sepolia requestDraw/VRF transaction. Its CI result must be checked before citing it as passed.
+
+### B. Active deployed prize configuration mapping test
+
+A new script, `contracts/scripts/evaluate-active-config-mapping.ts`, reads the active configuration directly from the Base Sepolia contract and applies 10,000 deterministic SHA-256 test vectors to those exact on-chain weights and prize IDs. It records active config version/hash and per-prize counts. Run with `GACHA_CONTRACT_ADDRESS=... MAPPING_SAMPLES=10000 npm run mapping:active` from `contracts/`.
+
+This is a mapping consistency check against the deployed configuration; it is not Chainlink VRF sampling, not a live draw, and not proof of fairness or unpredictability. It requires RPC access and a deployed contract address but no funded relayer or VRF subscription.
+
+### C. VRF fee and cost analysis
+
+The repeated-VRF runner now records Base receipt `l1Fee` when exposed by the RPC receipt and checks that the on-chain prize ID matches the contract preview. A conversion utility is available as `npm run vrf:cost -- vrf-batch-results.json`. It requires operator-supplied `ETH_IDR`, `LINK_IDR`, `FX_TIMESTAMP`, and `FX_SOURCE`. It marks a sample incomplete if required L1 fee or subscription balance-delta data is missing; it does not silently treat missing fees as zero.
+
+Any resulting figure is an indicative testnet cost under the supplied FX assumptions, not a production Rupiah cost. Subscription balance deltas are attributable to a single draw only when no unrelated requests, funding, or withdrawals occur during the measurement interval.
+
+### D. Comparative and usability study preparation
+
+Pre-registered methods are documented in `docs/evidence/comparative-benchmark-protocol.md` and `docs/evidence/usability-evaluation-protocol.md`. No comparative measurements or participant responses have yet been collected. The benchmark protocol explicitly distinguishes the trust models and timing boundaries of database-only, commit-reveal, and hybrid designs. The usability protocol includes tasks, consent/data-minimization safeguards, and SUS scoring; it does not contain fabricated participant results.
