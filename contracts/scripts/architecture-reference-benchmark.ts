@@ -28,7 +28,8 @@ const median = (values: number[]): number | null => {
 const summarize = (values: number[]) => {
   if (values.length === 0) return { count: 0, mean: null, median: null, p95: null, min: null, max: null, stddev: null };
   const mean = values.reduce((sum, value) => sum + value, 0) / values.length;
-  const variance = values.reduce((sum, value) => sum + (value - mean) ** 2, 0) / values.length;
+  // Sample standard deviation (n - 1), consistent with the Student-t confidence intervals.
+  const variance = values.reduce((sum, value) => sum + (value - mean) ** 2, 0) / Math.max(1, values.length - 1);
   return {
     count: values.length,
     mean: Number(mean.toFixed(3)),
