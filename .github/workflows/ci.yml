@@ -92,6 +92,18 @@ jobs:
           DB_PASSWORD: kapsulchain-test-password
           DB_URL: ""
         run: php vendor/bin/phpunit -c phpunit.mysql.xml --testdox
+      - name: Restore MySQL schema after rollback-based integration tests
+        working-directory: backend
+        env:
+          APP_ENV: testing
+          DB_CONNECTION: mysql
+          DB_HOST: 127.0.0.1
+          DB_PORT: 3306
+          DB_DATABASE: kapsulchain_test
+          DB_USERNAME: kapsulchain
+          DB_PASSWORD: kapsulchain-test-password
+          DB_URL: ""
+        run: php artisan migrate --force
       - name: Run database-only MySQL architecture benchmark
         working-directory: backend
         env:
