@@ -60,7 +60,14 @@ const subEvents = await publicClient.getContractEvents({
 });
 const subId = subEvents[0]?.args.subId;
 if (subId === undefined) throw new Error("Local Chainlink mock subscription was not created.");
-// The local mock bills each fulfillment from the subscription; fund enough for all 120 draws.\nawait coordinator.write.fundSubscription([subId, 10_000n * 10n ** 18n]);
+// The local mock bills each fulfillment from the subscription; fund enough for all 120 draws.
+const mockFunding = 10_000n * 10n ** 18n;
+await coordinator.write.fundSubscription([subId, mockFunding]);
+const fundedSubscription = await coordinator.read.getSubscription([subId]);
+const [fundedLinkBalance] = fundedSubscription;
+if (fundedLinkBalance < mockFunding) {
+  throw new Error(`Local VRF mock subscription funding mismatch: expected at least ${mockFunding}, received ${fundedLinkBalance}.`);
+}
 
 const gacha = await viem.deployContract("GachaAuditDraw", [
   admin.account.address,
@@ -77,6 +84,11 @@ const gacha = await viem.deployContract("GachaAuditDraw", [
   0n,
 ]);
 await coordinator.write.addConsumer([subId, gacha.address]);
+const [, , , , consumers] = await coordinator.read.getSubscription([subId]);
+if (!consumers.some((consumer) => consumer.toLowerCase() === gacha.address.toLowerCase())) {
+  throw new Error(`Local VRF mock subscription ${subId} does not list the GachaAuditDraw consumer.`);
+}
+console.log(`Local VRF mock subscription ready: ${subId}; LINK balance=${fundedLinkBalance}; consumers=${consumers.length}.`);
 
 await gacha.write.grantRole([await gacha.read.CONFIG_PROPOSER_ROLE(), proposer.account.address]);
 await gacha.write.grantRole([await gacha.read.CONFIG_EXECUTOR_ROLE(), executor.account.address]);
