@@ -78,16 +78,11 @@ const gacha = await viem.deployContract("GachaAuditDraw", [
 ]);
 await coordinator.write.addConsumer([subId, gacha.address]);
 
-for (const [roleName, address] of [
-  ["CONFIG_PROPOSER_ROLE", proposer.account.address],
-  ["CONFIG_EXECUTOR_ROLE", executor.account.address],
-  ["MACHINE_ADMIN_ROLE", machineAdmin.account.address],
-  ["DRAW_RELAYER_ROLE", relayer.account.address],
-  ["BACKEND_SIGNER_ROLE", backendSigner.account.address],
-] as const) {
-  const role = await gacha.read[roleName]();
-  await gacha.write.grantRole([role, address]);
-}
+await gacha.write.grantRole([await gacha.read.CONFIG_PROPOSER_ROLE(), proposer.account.address]);
+await gacha.write.grantRole([await gacha.read.CONFIG_EXECUTOR_ROLE(), executor.account.address]);
+await gacha.write.grantRole([await gacha.read.MACHINE_ADMIN_ROLE(), machineAdmin.account.address]);
+await gacha.write.grantRole([await gacha.read.DRAW_RELAYER_ROLE(), relayer.account.address]);
+await gacha.write.grantRole([await gacha.read.BACKEND_SIGNER_ROLE(), backendSigner.account.address]);
 
 await gacha.write.proposeConfig(
   [1n, [...prizeIds], [...weights], manifestHash, "local://architecture-benchmark/v1"],
