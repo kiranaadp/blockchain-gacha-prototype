@@ -2,9 +2,10 @@
 
 **Verification date:** 14 December 2026  
 **Repository branch:** `research/mysql-concurrency-tests`  
-**Test commit:** `3baaa596a4cc377a0897a670d5d144eb3ad39c4e`  
-**GitHub Actions:** [Run #21 / 49205743384](https://github.com/kiranaadp/blockchain-gacha-prototype/actions/runs/49205743384)  
-**Result:** `success` — all three workflow jobs completed successfully.
+**Concurrency test commit:** `3baaa596a4cc377a0897a670d5d144eb3ad39c4e`  
+**100-webhook replay test commit:** `b9341c7750f66cbe500e5748079ec09cd710ed9a`  
+**GitHub Actions:** [Run #21 / 49205743384](https://github.com/kiranaadp/blockchain-gacha-prototype/actions/runs/49205743384) (concurrency suite) and [Run #25 / 49211340840](https://github.com/kiranaadp/blockchain-gacha-prototype/actions/runs/49211340840) (extended MySQL suite).  
+**Result:** both MySQL test steps passed; Run #25 reported `OK (2 tests, 966 assertions)` for the dedicated MySQL suite.
 
 ## 1. Purpose
 
@@ -30,10 +31,14 @@ The test does not change the production wallet implementation. It exercises the 
 | Concurrent reservation with IDR 10,000 | 30 groups, 10 independent workers per group | In every group, one reservation succeeded and nine requests were rejected; no negative available balance; one reservation ledger row. |
 | Concurrent reservation with IDR 50,000 | 30 groups, 10 independent workers per group | In every group, five reservations succeeded and five requests were rejected; available balance reached 0; reserved balance reached IDR 50,000; five ledger rows. |
 | Concurrent duplicate request | 30 groups, 10 independent workers per group, same Pull ID and idempotency key within a group | All ten workers in each group received the same single ledger entry; one ledger row and one IDR 10,000 reservation per group. |
+| Duplicate settlement webhook replay | 100 sequential HTTP POST replays through the Laravel webhook endpoint; Midtrans Status API response supplied by Http::fake; MySQL 8.4/InnoDB database | All 100 responses were HTTP 200; first response reported `already_processed = false`, remaining 99 reported `true`; wallet received exactly one IDR 10,000 TOPUP_CREDIT and one webhook event row. |
 
 For the concurrent workloads, each group starts ten PHP workers after all ten have booted Laravel and opened separate MySQL connections. The requests are therefore not merely sequential calls in one test process.
 
 ## 4. CI result
+
+Run #21 passed the original MySQL concurrency suite. Run #25 reran the dedicated MySQL suite after adding the duplicate-settlement webhook case; the MySQL job output was `OK (2 tests, 966 assertions)`. The same workflow also passed the SQLite PHPUnit suite (41 tests, 631 assertions), and its Playwright and other jobs completed successfully.
+
 
 The MySQL/InnoDB test step in Run #21 completed successfully. The complete workflow also passed:
 
