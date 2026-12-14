@@ -316,3 +316,156 @@ Evidence pada baseline ini mendukung:
 - Keamanan settlement dan *idempotency* webhook **Midtrans** (berbasis `MIDTRANS_SIGNATURE_SECRET_KEY` dengan prioritas ketat, evidence Sandbox BCA VA, serta automated tests).
 
 Baseline ini **tidak** mengklaim keberhasilan pengeluaran kapsul fisik maupun efektivitas usability karena kedua aspek tersebut belum diuji.
+
+
+---
+
+## 9. MySQL/InnoDB Wallet Concurrency Verification
+
+A dedicated MySQL integration suite was added separately from the existing SQLite in-memory PHPUnit suite. It runs against MySQL 8.4 with InnoDB and uses independent PHP worker processes with separate database connections.
+
+- **Test class**: `backend/tests/Integration/MySql/WalletLedgerConcurrencyTest.php`
+- **Worker**: `backend/tests/Support/mysql-wallet-concurrency-worker.php`
+- **Configuration**: `backend/phpunit.mysql.xml`
+- **CI Run #21**: [49205743384](https://github.com/kiranaadp/blockchain-gacha-prototype/actions/runs/49205743384) — **SUCCESS**, 3/3 workflow jobs passed.
+- **Detailed evidence**: [mysql-wallet-concurrency-ci.md](evidence/mysql-wallet-concurrency-ci.md).
+
+### Scenarios verified
+
+1. A normal IDR 10,000 reservation against an IDR 10,000 balance creates one reservation ledger entry.
+2. One hundred separate IDR 10,000 reservation attempts against an IDR 5,000 balance are rejected without changing the balance or creating ledger entries.
+3. Thirty groups of ten concurrent workers compete for an IDR 10,000 balance. Each group produces one successful reservation and nine insufficient-balance rejections.
+4. Thirty groups of ten concurrent workers compete for an IDR 50,000 balance. Each group produces five successful reservations and five insufficient-balance rejections.
+5. Thirty groups of ten concurrent retries use the same Pull ID and idempotency key within each group. Each group returns one shared ledger entry and creates only one reservation.
+
+The suite verifies the tested balance invariants under MySQL/InnoDB concurrency. It does not establish correctness for every deployment, isolation, deadlock, or production-load condition. The original PHPUnit suite remains separate and continues to use SQLite in-memory.
+
+
+---
+
+## 9. Addendum: Extended MySQL and Prize-Mapping Verification (14 December 2026)
+
+### A. MySQL 8.4/InnoDB extended suite
+
+GitHub Actions [Run #25](https://github.com/kiranaadp/blockchain-gacha-prototype/actions/runs/49211340840) completed successfully in all three jobs. The dedicated MySQL 8.4/InnoDB suite reported **2 tests, 966 assertions, all passing**. It includes the existing 30-group concurrent wallet reservation scenarios and a new 100-replay synthetic settlement webhook test.
+
+The webhook replay test sends the same signed settlement payload 100 times to the Laravel webhook endpoint. The provider Status API response is supplied by Laravel Http::fake while the actual database operations run against MySQL/InnoDB. All 100 endpoint responses return HTTP 200; the first reports `already_processed = false`, the remaining 99 report `true`; the wallet receives one IDR 10,000 TOPUP_CREDIT and one webhook event row. This is a MySQL-backed application integration test, not 100 live Midtrans transactions or 100 provider-originated webhook deliveries.
+
+Full test details are recorded in [mysql-wallet-concurrency-ci.md](evidence/mysql-wallet-concurrency-ci.md).
+
+### B. Deterministic 10,000-vector prize-mapping distribution check
+
+The script `contracts/scripts/evaluate-prize-distribution.mjs` was executed in the Smart Contracts CI job. For local reference weights 50/30/15/5, observed counts were 4,990, 3,071, 1,441, and 498. The goodness-of-fit result was `chi-square = 4.029`, `df = 3`, and approximate `p = 0.25834963` at `alpha = 0.05`.
+
+The words were generated deterministically from SHA-256 test labels. They are not Chainlink VRF samples. The non-significant result does not prove fairness, unpredictability, or cryptographic security, and the local v2 reference configuration is not asserted to be the currently active Base Sepolia configuration. The complete method and interpretation are documented in [prize-mapping-distribution.md](evidence/prize-mapping-distribution.md).
+
+### C. Repeatable live VRF runner
+
+A batch runner has been added at `contracts/scripts/testnet-vrf-batch.ts`, invoked with `npm run vrf:batch`. It defaults to 30 sequential Base Sepolia draws and records Pull IDs, request/fulfillment transaction data, latency, prize re-verification, and Chainlink subscription LINK/native balance deltas. It has not yet been executed. It requires the authorized relayer key, contract address, subscription ID, and sufficient testnet subscription funding. It does not integrate Midtrans payment or debit a Laravel wallet. See [vrf-repeat-experiment-procedure.md](evidence/vrf-repeat-experiment-procedure.md).
+
+### D. Remaining boundaries
+
+Repeated live VRF measurements, integrated payment-to-draw using the same settled payment balance, production cost measurement, empirical baseline benchmarking, participant-based usability evaluation, successful QRIS settlement, and physical ESP32 testing remain unverified. Do not describe these as completed results.
+
+
+## 10. Addendum: Integrated Payment-to-Pull Test and Prepared Evaluation Protocols (14 December 2026)
+
+### A. MySQL payment-to-pull application integration test
+
+A dedicated MySQL test now exercises the same database wallet through this sequence: create a BCA VA top-up order; process a signed settlement webhook with the Midtrans Status API response mocked; verify the settlement credits the wallet; issue a machine session; prepare a pull; confirm the pull; and verify the exact same wallet moves IDR 10,000 from available to reserved balance and writes the draw-submission outbox record.
+
+The test uses the Laravel application routes and real MySQL/InnoDB persistence, but mocks Midtrans network responses and the blockchain relayer. It therefore validates the application/database handoff from a simulated settlement to a reserved pull. It is not a live Midtrans payment and does not submit a live Base Sepolia requestDraw/VRF transaction. **CI Run #46 passed this test** as part of the MySQL suite (3 tests, 983 assertions).
+
+### B. Active deployed prize configuration mapping test
+
+A new script, `contracts/scripts/evaluate-active-config-mapping.ts`, reads the active configuration directly from the Base Sepolia contract and applies 10,000 deterministic SHA-256 test vectors to those exact on-chain weights and prize IDs. It records active config version/hash and per-prize counts. Run with `GACHA_CONTRACT_ADDRESS=... MAPPING_SAMPLES=10000 npm run mapping:active` from `contracts/`.
+
+This is a mapping consistency check against the deployed configuration; it is not Chainlink VRF sampling, not a live draw, and not proof of fairness or unpredictability. It requires RPC access and a deployed contract address but no funded relayer or VRF subscription.
+
+### C. VRF fee and cost analysis
+
+The repeated-VRF runner records request and fulfillment Base receipt `l1Fee` values when exposed by the RPC receipt, captures the coordinator `RandomWordsFulfilled` event (request ID, subscription ID, `payment`, `nativePayment`, and `success`), and checks that the on-chain prize ID matches the contract preview. A conversion utility is available as `npm run vrf:cost -- vrf-batch-results.json`. It requires operator-supplied `ETH_IDR`, `LINK_IDR`, `FX_TIMESTAMP`, and `FX_SOURCE`. It marks a sample incomplete when required receipt or coordinator event fields are missing, when coordinator payment does not reconcile exactly to the correct LINK/native subscription balance delta, or when subscription activity cannot be isolated; it never silently treats missing fees as zero.
+
+The cost attribution avoids double-counting: the relayer-paid request transaction (execution gas plus Base L1 fee) is added to the coordinator-reported VRF service payment. The coordinator payment must match the observed LINK or native subscription balance delta exactly. The fulfillment receipt remains recorded for operator/network audit but is not added again to the consumer's total when its service charge is already represented by subscription billing. The methodology is documented in [vrf-cost-measurement-guide.md](evidence/vrf-cost-measurement-guide.md), and a synthetic arithmetic self-test has been added to CI for LINK and native billing plus mismatch rejection; synthetic values are not research observations.
+
+Any resulting figure is an indicative testnet cost under the supplied FX assumptions, not a production Rupiah cost. Subscription balance deltas are attributable to a single draw only when no unrelated requests, funding, or withdrawals occur during the measurement interval.
+
+### D. Comparative and usability study preparation
+
+Pre-registered methods are documented in `docs/evidence/comparative-benchmark-protocol.md` and `docs/evidence/usability-evaluation-protocol.md`. In CI Run #72, all three reference runners completed 20 warm-ups and 100 measured samples per path. Database-only (PHP 8.4.28/MySQL 8.4.13 InnoDB/REPEATABLE-READ) measured mean 3.835 ms, median 3.349 ms, P95 3.785 ms; its transaction covers the wallet reserve service, PHP CSPRNG selection and temporary audit insert. Commit-reveal on the local OP-EVM simulator measured mean 2.739 ms, median 2.738 ms, P95 3.052 ms and mean 315,825 gas. Hybrid KapsulChain with a local VRF mock measured mean 4.582 ms, median 4.559 ms, P95 5.069 ms and mean 539,721 gas. DB and EVM timing boundaries are different and must not be directly ranked; both EVM measurements are local simulation, not live Base Sepolia/VRF or production. No participant responses have been collected. The usability protocol includes tasks, consent/data-minimization safeguards and SUS scoring; it contains no fabricated participant results.
+
+
+### E. Manual live integrated run
+
+The manual execution checklist is available at [manual-sandbox-payment-to-vrf-runbook.md](evidence/manual-sandbox-payment-to-vrf-runbook.md). It requires one real Midtrans Sandbox BCA VA settlement, then sequential pulls against the same wallet, with every top-up, reservation, request, fulfillment, and balance reconciliation linked by IDs. It is a procedure only; no new live payment or integrated VRF run is claimed by this document.
+
+
+## 11. Addendum: CI-Verified Payment-to-Pull Integration and Benchmark Runners (14 December 2026)
+
+### A. Latest CI verification
+
+[GitHub Actions Run #46](https://github.com/kiranaadp/blockchain-gacha-prototype/actions/runs/49214296534) completed with all three jobs **SUCCESS** on commit `1e8f388bdd501186e45c64bb7fc3ee271bdcc41b`:
+
+- Smart contracts: build, TypeScript typecheck, **20 Hardhat tests passing** (11 Solidity, 9 NodeJS), and the deterministic 10,000-vector prize-mapping check.
+- Backend: **41 PHPUnit tests, 631 assertions**; MySQL/InnoDB suite **3 tests, 983 assertions**; Playwright browser E2E **4 tests passed**.
+- IoT: PlatformIO firmware build and MQTT QoS 1 broker self-test passed. This is a CI build/self-test only, not a physical ESP32 test.
+
+Playwright artifact: [playwright-e2e-artifacts](https://github.com/kiranaadp/blockchain-gacha-prototype/actions/runs/49214296534/artifacts/16718800068).
+
+### B. New MySQL payment-to-pull application integration test
+
+`PaymentToPullMySqlIntegrationTest` passed in the MySQL/InnoDB job. It creates a BCA VA top-up order through the Laravel API, processes a signed settlement webhook while mocking the Midtrans Status API response, verifies one wallet credit, creates a machine session, prepares and confirms a pull, and asserts the same wallet transitions from IDR 10,000 available to IDR 10,000 reserved with a pending chain outbox record.
+
+The Midtrans HTTP response and blockchain relayer are mocked. This is application/database integration evidence, not a live BCA VA payment, not an actual relayer submission, and not a live Base Sepolia VRF request. Do not combine it with the separate Midtrans and browser-VRF experiments described above.
+
+### C. Three-architecture reference benchmark
+
+A repeatable local benchmark has been added:
+- `backend/scripts/benchmark_database_only.php`: MySQL/InnoDB wallet reservation, CSPRNG prize mapping, and audit insert.
+- `contracts/contracts/CommitRevealReference.sol`: minimal commit-reveal research baseline.
+- `contracts/scripts/architecture-reference-benchmark.ts`: paired commit-reveal and hybrid EVM paths using a local Chainlink VRF coordinator mock.
+- CI is configured for 20 warm-ups and 100 measured samples per path and uploads the raw JSON outputs in the Playwright artifact.
+
+The benchmark is designed to separate the MySQL transaction timing boundary from local EVM timing. All three reference paths completed in [CI Run #72](https://github.com/kiranaadp/blockchain-gacha-prototype/actions/runs/49218175388), 20 warm-ups and 100 measured samples per path. Database-only (PHP 8.4.28, MySQL 8.4.13, InnoDB, REPEATABLE-READ) measured mean 3.835 ms, median 3.349 ms, P95 3.785 ms, min 2.844 ms, max 29.825 ms and standard deviation 3.586 ms. Integrity passed: 120 total reservations/ledger/audit rows including warm-ups, available balance Rp0 and reserved balance Rp1,200,000 from an initial Rp1,200,000. Commit-reveal local EVM measured mean 2.739 ms, median 2.738 ms, P95 3.052 ms and mean total gas 315,825.43. Hybrid KapsulChain local EVM + VRF mock measured mean 4.582 ms, median 4.559 ms, P95 5.069 ms and mean total gas 539,720.9. Detailed summaries and interpretation boundaries are in [comparative-benchmark-protocol.md](evidence/comparative-benchmark-protocol.md); raw arrays are stored in [the Run #72 CI artifact](https://github.com/kiranaadp/blockchain-gacha-prototype/actions/runs/49218175388/artifacts/16719154343).
+
+The MySQL timing is one database transaction, whereas EVM timing includes local simulated transaction submissions and receipt waits. The two should not be directly ranked as equivalent end-to-end timings. Both EVM designs ran on a local simulated OP EVM; hybrid used a local Chainlink VRF v2.5 mock. They do not measure Base Sepolia latency, external RPC, live VRF fulfillment, subscription billing, or production cost. Commit-reveal remains a minimal baseline with a reveal-withholding liveness risk. No local gas value is converted to Rupiah.
+
+### D. Usability study materials
+
+The participant pack, consent language, facilitator instructions, seven task scenarios, SUS questionnaire, and anonymized 20-row response template have been added under `docs/evidence/`. No participant has been recruited or surveyed. Consequently there is still no empirical usability score or task-completion result.
+
+### E. Remaining live evidence boundary
+
+A live Midtrans-to-Base-Sepolia integrated payment-to-draw run, complete per-draw VRF fee attribution, and real participant usability results remain unverified. Physical ESP32 actuator/sensor testing remains excluded from the requested scope.
+
+
+## 12. Additional evidence and protocol updates (14 December 2026)
+
+### A. VRF billing evidence
+
+The live VRF batch runner now records the coordinator's `RandomWordsFulfilled` event fields: request ID, subscription ID, `payment`, `nativePayment`, and `success`. The cost analyzer requires successful coordinator billing events and exact reconciliation between `payment` and the matching LINK/native subscription balance delta. It marks any sample with missing receipts, unrelated subscription activity, or a mismatch as incomplete. The request transaction's gas plus Base L1 fee is converted separately; the fulfillment receipt remains an operator/network audit field and is not added again to consumer billing when the coordinator subscription payment is used. A synthetic CI self-test covers LINK/native billing, mismatch rejection, and median arithmetic; the fixtures are not research observations.
+
+Official Chainlink documentation explains that subscription VRF charges are finalized after fulfillment and that only the actual consumed amount is deducted from the subscription; the minimum subscription balance is a required buffer rather than the fee for each draw: https://docs.chain.link/vrf/v2-5/overview/subscription.
+
+### B. Live integrated payment-to-VRF reconciler
+
+`backend/scripts/verify_live_payment_to_vrf.php` provides a read-only check for the same Midtrans order, user, wallet, top-up ledger entry, pull reservation, outbox record, Base Sepolia DrawRecord, fulfillment transaction hash, request ID, and wallet-ledger balance reconciliation. This script does not trigger payment or submit a draw. It must be run only after a real Sandbox settlement and live VRF fulfillment in the same wallet. The integrated live run has not yet been performed.
+
+### C. Usability participant pack
+
+The Indonesian participant pack now contains participant information, consent, researcher contact and data-retention fields, facilitator instructions, seven task scenarios, SUS items, and the requirement for institutional ethics approval when applicable. The anonymized CSV contains blank records only. No human participant has been recruited or surveyed; no usability score is claimed.
+
+
+## 13. Benchmark result addendum — CI Run #72 (14 December 2026)
+
+Run #72 [completed successfully](https://github.com/kiranaadp/blockchain-gacha-prototype/actions/runs/49218175388) with all three CI jobs successful. The backend job ran the MySQL database-only benchmark and the paired local-EVM commit-reveal/hybrid benchmark. Artifact: [playwright-e2e-artifacts](https://github.com/kiranaadp/blockchain-gacha-prototype/actions/runs/49218175388/artifacts/16719154343).
+
+| Local reference path | Samples | Mean latency | Median | P95 | Mean gas |
+|---|---:|---:|---:|---:|---:|
+| MySQL/InnoDB database-only transaction | 100 | 3.835 ms | 3.349 ms | 3.785 ms | — |
+| Commit-reveal (Hardhat OP-EVM simulator) | 100 | 2.739 ms | 2.738 ms | 3.052 ms | 315,825.43 |
+| Hybrid GachaAuditDraw + local VRF mock (Hardhat OP-EVM simulator) | 100 | 4.582 ms | 4.559 ms | 5.069 ms | 539,720.9 |
+
+These are reference-harness measurements only. The database timing boundary is one MySQL transaction; the local EVM measurements include transaction receipt waits and simulated fulfillment. Do not directly compare them as equal end-to-end times. No local EVM/VRF mock result is a live testnet result or a Rupiah fee estimate.
+
+The latest VRF fee script additionally reads the coordinator `RandomWordsFulfilled` billing event and requires its LINK/native `payment` to reconcile against the matching subscription balance delta. It has CI synthetic test coverage for both billing modes and mismatch rejection. A real per-draw IDR cost is not yet available because a new live VRF batch and dated FX snapshot have not been run/recorded.

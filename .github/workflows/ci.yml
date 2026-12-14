@@ -24,17 +24,38 @@ jobs:
       - run: npm run build
       - run: npm run typecheck
       - run: npx hardhat test
+      - name: Run deterministic 10,000-sample weighted prize mapping evaluation
+        working-directory: contracts
+        run: node scripts/evaluate-prize-distribution.mjs
+      - name: Verify VRF cost analyzer attribution and arithmetic
+        working-directory: contracts
+        run: node scripts/test-vrf-batch-cost.mjs
 
   backend:
     name: Backend Laravel + Real TCP MQTT Broker
     runs-on: ubuntu-latest
     needs: contracts
+    services:
+      mysql:
+        image: mysql:8.4
+        env:
+          MYSQL_ROOT_PASSWORD: root
+          MYSQL_DATABASE: kapsulchain_test
+          MYSQL_USER: kapsulchain
+          MYSQL_PASSWORD: kapsulchain-test-password
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd="mysqladmin ping -h 127.0.0.1 -u root -proot"
+          --health-interval=10s
+          --health-timeout=5s
+          --health-retries=10
     steps:
       - uses: actions/checkout@v4
       - uses: shivammathur/setup-php@v2
         with:
           php-version: "8.4"
-          extensions: pdo_sqlite, sqlite3, openssl, mbstring
+          extensions: pdo_sqlite, sqlite3, pdo_mysql, openssl, mbstring
           coverage: none
       - uses: actions/setup-node@v4
         with:
@@ -59,6 +80,58 @@ jobs:
           cp .env.example .env
           php artisan key:generate
           php vendor/bin/phpunit --testdox
+      - name: Run MySQL/InnoDB wallet concurrency integration suite
+        working-directory: backend
+        env:
+          APP_ENV: testing
+          DB_CONNECTION: mysql
+          DB_HOST: 127.0.0.1
+          DB_PORT: 3306
+          DB_DATABASE: kapsulchain_test
+          DB_USERNAME: kapsulchain
+          DB_PASSWORD: kapsulchain-test-password
+          DB_URL: ""
+        run: php vendor/bin/phpunit -c phpunit.mysql.xml --testdox
+      - name: Check PHP syntax for research evidence utilities
+        working-directory: backend
+        run: |
+          php -l scripts/benchmark_database_only.php
+          php -l scripts/verify_live_payment_to_vrf.php
+      - name: Restore MySQL schema after rollback-based integration tests
+        working-directory: backend
+        env:
+          APP_ENV: testing
+          DB_CONNECTION: mysql
+          DB_HOST: 127.0.0.1
+          DB_PORT: 3306
+          DB_DATABASE: kapsulchain_test
+          DB_USERNAME: kapsulchain
+          DB_PASSWORD: kapsulchain-test-password
+          DB_URL: ""
+        run: php artisan migrate --force
+      - name: Run database-only MySQL architecture benchmark
+        working-directory: backend
+        env:
+          APP_ENV: testing
+          DB_CONNECTION: mysql
+          DB_HOST: 127.0.0.1
+          DB_PORT: 3306
+          DB_DATABASE: kapsulchain_test
+          DB_USERNAME: kapsulchain
+          DB_PASSWORD: kapsulchain-test-password
+          DB_URL: ""
+          BENCHMARK_WARMUP: "20"
+          BENCHMARK_SAMPLES: "100"
+          DB_BENCHMARK_OUTPUT: storage/app/architecture-db-only-results.json
+        run: php scripts/benchmark_database_only.php
+      - name: Run commit-reveal and hybrid local EVM architecture benchmarks
+        working-directory: contracts
+        env:
+          BENCHMARK_WARMUP: "20"
+          BENCHMARK_SAMPLES: "100"
+          ARCH_BENCHMARK_OUTPUT: architecture-benchmark-results.json
+          GITHUB_SHA: ${{ github.sha }}
+        run: npm run benchmark:architecture
       - name: Install Playwright Chromium browser
         working-directory: backend
         run: npx playwright install --with-deps chromium
@@ -73,6 +146,8 @@ jobs:
           path: |
             backend/tests/e2e/screenshots
             backend/test-results
+            backend/storage/app/architecture-db-only-results.json
+            contracts/architecture-benchmark-results.json
           if-no-files-found: warn
 
   iot-firmware-and-mqtt:
