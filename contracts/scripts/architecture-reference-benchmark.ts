@@ -23,7 +23,8 @@ const median = (values: number[]): number | null => {
   const value = sorted.length % 2 === 0
     ? (sorted[middle - 1] + sorted[middle]) / 2
     : sorted[middle];
-  return Number(value.toFixed(3));
+  // Round positive latencies to three decimals with half-up behavior despite binary floating-point representation.
+  return Math.round((value + Number.EPSILON) * 1000) / 1000;
 };
 const summarize = (values: number[]) => {
   if (values.length === 0) return { count: 0, mean: null, median: null, p95: null, min: null, max: null, stddev: null };
