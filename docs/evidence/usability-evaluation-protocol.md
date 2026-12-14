@@ -1,6 +1,6 @@
 # Usability Evaluation Protocol — KapsulChain Player Prototype
 
-**Status:** instrument prepared; no participants recruited and no responses collected.
+**Status:** participant materials and anonymized response template prepared; no participants recruited and no responses collected.
 
 ## Study purpose
 
@@ -47,3 +47,10 @@ SUS scoring: for odd-numbered items subtract 1 from the response; for even-numbe
 ## Reporting boundary
 
 A 20-person convenience sample is exploratory and not a population-representative usability estimate. Report recruitment method, participant characteristics only in non-identifying aggregate form, task success rates, task times, assistance, errors, SUS summary, and limitations. No results may be written until real responses are collected.
+
+
+## Participant materials
+
+The Indonesian facilitator/participant pack, consent text, task script, SUS questionnaire, and data-handling rules are in [usability-participant-pack.md](usability-participant-pack.md). An anonymized CSV template with blank rows for P01–P20 is in [usability-responses-template.csv](usability-responses-template.csv).
+
+These materials do not constitute participant evidence. Recruitment, consent, sessions, and real responses must occur before a usability score or task-completion result is reported.
