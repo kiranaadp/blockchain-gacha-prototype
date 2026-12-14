@@ -34,7 +34,7 @@ class WalletLedgerConcurrencyTest extends TestCase
         );
 
         $this->assertNotNull($table, 'The wallets table must exist.');
-        $this->assertSame('InnoDB', strtoupper((string) $table->ENGINE));
+        $this->assertSame('INNODB', strtoupper((string) $table->ENGINE));
     }
 
     public function test_wallet_reservations_preserve_balance_invariants_under_mysql_concurrency(): void
@@ -79,53 +79,70 @@ class WalletLedgerConcurrencyTest extends TestCase
         $this->assertSame(0, $insufficientWallet->reserved_balance);
         $this->assertSame(0, WalletLedger::query()->where('wallet_id', $insufficientWallet->id)->count());
 
-        // Scenario 3: ten independent requests compete for one IDR 10,000 balance.
-        $onePullWallet = $this->createWallet(10_000);
-        $onePullResults = $this->runConcurrentReservations($onePullWallet, 10_000, 10, 'mysql:one-pull');
+        // Scenarios 3-5: repeat each concurrent workload in 30 independent groups.
+        // Every group gets a fresh wallet so the result is independently observable.
+        for ($group = 1; $group <= 30; $group++) {
+            // Ten independent requests compete for one available pull.
+            $onePullWallet = $this->createWallet(10_000);
+            $onePullResults = $this->runConcurrentReservations(
+                $onePullWallet,
+                10_000,
+                10,
+                "mysql:one-pull:group:{$group}",
+                pullSeed: 20_000 + ($group * 100),
+            );
 
-        $this->assertSame(1, $this->countStatus($onePullResults, 'reserved'));
-        $this->assertSame(9, $this->countStatus($onePullResults, 'insufficient_balance'));
-        $onePullWallet->refresh();
-        $this->assertSame(0, $onePullWallet->available_balance);
-        $this->assertSame(10_000, $onePullWallet->reserved_balance);
-        $this->assertSame(1, WalletLedger::query()->where('wallet_id', $onePullWallet->id)->count());
+            $this->assertSame(1, $this->countStatus($onePullResults, 'reserved'), "One-pull group {$group}");
+            $this->assertSame(9, $this->countStatus($onePullResults, 'insufficient_balance'), "One-pull group {$group}");
+            $onePullWallet->refresh();
+            $this->assertSame(0, $onePullWallet->available_balance, "One-pull available balance, group {$group}");
+            $this->assertSame(10_000, $onePullWallet->reserved_balance, "One-pull reserved balance, group {$group}");
+            $this->assertSame(1, WalletLedger::query()->where('wallet_id', $onePullWallet->id)->count());
 
-        // Scenario 4: ten independent requests compete for five available pulls.
-        $fivePullWallet = $this->createWallet(50_000);
-        $fivePullResults = $this->runConcurrentReservations($fivePullWallet, 10_000, 10, 'mysql:five-pulls');
+            // Ten independent requests compete for five available pulls.
+            $fivePullWallet = $this->createWallet(50_000);
+            $fivePullResults = $this->runConcurrentReservations(
+                $fivePullWallet,
+                10_000,
+                10,
+                "mysql:five-pulls:group:{$group}",
+                pullSeed: 30_000 + ($group * 100),
+            );
 
-        $this->assertSame(5, $this->countStatus($fivePullResults, 'reserved'));
-        $this->assertSame(5, $this->countStatus($fivePullResults, 'insufficient_balance'));
-        $fivePullWallet->refresh();
-        $this->assertSame(0, $fivePullWallet->available_balance);
-        $this->assertSame(50_000, $fivePullWallet->reserved_balance);
-        $this->assertSame(5, WalletLedger::query()->where('wallet_id', $fivePullWallet->id)->count());
+            $this->assertSame(5, $this->countStatus($fivePullResults, 'reserved'), "Five-pull group {$group}");
+            $this->assertSame(5, $this->countStatus($fivePullResults, 'insufficient_balance'), "Five-pull group {$group}");
+            $fivePullWallet->refresh();
+            $this->assertSame(0, $fivePullWallet->available_balance, "Five-pull available balance, group {$group}");
+            $this->assertSame(50_000, $fivePullWallet->reserved_balance, "Five-pull reserved balance, group {$group}");
+            $this->assertSame(5, WalletLedger::query()->where('wallet_id', $fivePullWallet->id)->count());
 
-        // Scenario 5: ten concurrent retries with the same idempotency key create one reservation.
-        $duplicateWallet = $this->createWallet(10_000);
-        $duplicatePullId = $this->pullId(9_999);
-        $duplicateKey = 'mysql:duplicate-request:shared';
+            // Ten retries with the same Pull ID and idempotency key must resolve to one ledger entry.
+            $duplicateWallet = $this->createWallet(10_000);
+            $duplicatePullId = $this->pullId(50_000 + $group);
+            $duplicateKey = "mysql:duplicate-request:group:{$group}";
 
-        $duplicateResults = $this->runConcurrentReservations(
-            $duplicateWallet,
-            10_000,
-            10,
-            'mysql:duplicate',
-            $duplicatePullId,
-            $duplicateKey,
-        );
+            $duplicateResults = $this->runConcurrentReservations(
+                $duplicateWallet,
+                10_000,
+                10,
+                "mysql:duplicate:group:{$group}",
+                $duplicatePullId,
+                $duplicateKey,
+                60_000 + ($group * 100),
+            );
 
-        $this->assertSame(10, $this->countStatus($duplicateResults, 'reserved'));
-        $ledgerIds = array_values(array_unique(array_map(
-            static fn (array $result): int => (int) $result['ledger_id'],
-            $duplicateResults,
-        )));
-        $this->assertCount(1, $ledgerIds);
+            $this->assertSame(10, $this->countStatus($duplicateResults, 'reserved'), "Duplicate request group {$group}");
+            $ledgerIds = array_values(array_unique(array_map(
+                static fn (array $result): int => (int) $result['ledger_id'],
+                $duplicateResults,
+            )));
+            $this->assertCount(1, $ledgerIds, "Duplicate ledger entries, group {$group}");
 
-        $duplicateWallet->refresh();
-        $this->assertSame(0, $duplicateWallet->available_balance);
-        $this->assertSame(10_000, $duplicateWallet->reserved_balance);
-        $this->assertSame(1, WalletLedger::query()->where('wallet_id', $duplicateWallet->id)->count());
+            $duplicateWallet->refresh();
+            $this->assertSame(0, $duplicateWallet->available_balance, "Duplicate available balance, group {$group}");
+            $this->assertSame(10_000, $duplicateWallet->reserved_balance, "Duplicate reserved balance, group {$group}");
+            $this->assertSame(1, WalletLedger::query()->where('wallet_id', $duplicateWallet->id)->count());
+        }
     }
 
     private function createWallet(int $availableBalance): Wallet
@@ -156,6 +173,7 @@ class WalletLedgerConcurrencyTest extends TestCase
         string $keyPrefix,
         ?string $sharedPullId = null,
         ?string $sharedIdempotencyKey = null,
+        int $pullSeed = 20_000,
     ): array {
         $directory = storage_path('framework/testing/mysql-concurrency/'.Str::uuid());
         if (! is_dir($directory) && ! mkdir($directory, 0700, true) && ! is_dir($directory)) {
@@ -181,7 +199,7 @@ class WalletLedgerConcurrencyTest extends TestCase
 
         try {
             for ($i = 0; $i < $workerCount; $i++) {
-                $pullId = $sharedPullId ?? $this->pullId(20_000 + $i);
+                $pullId = $sharedPullId ?? $this->pullId($pullSeed + $i);
                 $idempotencyKey = $sharedIdempotencyKey ?? $keyPrefix.':'.$i;
                 $readyPath = $directory.'/ready-'.$i;
 
