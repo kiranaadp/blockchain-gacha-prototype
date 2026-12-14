@@ -8,6 +8,7 @@
     <testsuites>
         <testsuite name="MySQL Integration">
             <file>tests/Integration/MySql/WalletLedgerConcurrencyTest.php</file>
+            <file>tests/Integration/MySql/MidtransWebhookMySqlTest.php</file>
         </testsuite>
     </testsuites>
     <source>
