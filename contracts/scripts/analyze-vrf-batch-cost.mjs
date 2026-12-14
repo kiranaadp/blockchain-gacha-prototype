@@ -63,6 +63,15 @@ const rows = fulfilled.map((x) => {
   };
 });
 const complete = rows.filter((x) => x.complete);
+const median = (values) => {
+  if (values.length === 0) return null;
+  const sorted = [...values].sort((a, b) => a - b);
+  const middle = Math.floor(sorted.length / 2);
+  return sorted.length % 2 === 1
+    ? sorted[middle]
+    : Number(((sorted[middle - 1] + sorted[middle]) / 2).toFixed(2));
+};
+const completeTotals = complete.map((x) => x.indicative_total_idr);
 const result = {
   experiment: "indicative_testnet_vrf_cost_conversion",
   source_file: inputPath,
@@ -73,9 +82,7 @@ const result = {
   mean_indicative_idr: complete.length
     ? Number((complete.reduce((s, x) => s + x.indicative_total_idr, 0) / complete.length).toFixed(2))
     : null,
-  median_indicative_idr: complete.length
-    ? [...complete.map((x) => x.indicative_total_idr)].sort((a, b) => a - b)[Math.floor((complete.length - 1) / 2)]
-    : null,
+  median_indicative_idr: median(completeTotals),
   rows,
   limitations: [
     "This is a testnet cost conversion using explicit operator-supplied FX assumptions.",
