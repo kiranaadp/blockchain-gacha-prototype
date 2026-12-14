@@ -59,3 +59,18 @@ The repository has two relevant earlier live experiments, but they must not be j
 The two earlier records do not prove that the BCA-settled wallet funded that VRF draw. The new MySQL application integration test passed CI Run #46, but it uses a mocked Midtrans Status API and mocked blockchain relayer. It verifies the Laravel/MySQL handoff from a simulated settlement to a reserved pull, not a live integrated settlement-to-VRF transaction.
 
 A live integrated run still requires an operator to create/settle a fresh BCA VA Sandbox top-up in the deployed app, use the same player and wallet for a signed pull, and capture the real request/fulfillment transactions and wallet reconciliation. Keep physical ESP32 testing out of this evidence path.
+
+
+## Read-only evidence reconciliation after the live run
+
+When a real BCA VA Sandbox order has settled and a pull from the **same player and same wallet** has reached VRF `FULFILLED`, run this command from `backend/` on the deployed/test server:
+
+```bash
+php scripts/verify_live_payment_to_vrf.php <MIDTRANS_ORDER_ID> <PULL_ID>
+```
+
+The command is read-only. It checks the settlement/webhook flags, matching user and wallet IDs, exactly one top-up credit for the order, exactly one pull reservation for the pull, the draw outbox record, the Base Sepolia chain ID, the fulfilled draw record, request/fulfillment transaction hashes, VRF request ID, and wallet-to-ledger balance reconciliation. It emits JSON and exits non-zero if a required check fails.
+
+Use a fresh test player wallet whose opening balance is zero for the strict ledger-total reconciliation. If the wallet has pre-existing manually seeded funds, document the opening balance separately rather than treating the ledger-total mismatch as a transaction failure. The command reads Laravel/MySQL records only; independently cross-check both transaction hashes and the fulfillment state using the public audit endpoint or Base Sepolia explorer before using the result in the paper.
+
+This verifier does not create or settle a Midtrans transaction, submit a pull, run a relayer, or trigger VRF. Those operations still need to occur in the application/testnet environment using authorized accounts. Never put private keys or Midtrans server keys in the runbook or research artifact.
