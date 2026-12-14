@@ -392,7 +392,7 @@ Any resulting figure is an indicative testnet cost under the supplied FX assumpt
 
 ### D. Comparative and usability study preparation
 
-Pre-registered methods are documented in `docs/evidence/comparative-benchmark-protocol.md` and `docs/evidence/usability-evaluation-protocol.md`. One database-only baseline has now been measured in CI (20 warm-ups + 100 measured MySQL/InnoDB transactions). The commit-reveal and hybrid local-EVM measurements are still awaiting a passing benchmark run. No participant responses have been collected. The benchmark protocol explicitly distinguishes the trust models and timing boundaries of database-only, commit-reveal, and hybrid designs. The usability protocol includes tasks, consent/data-minimization safeguards, and SUS scoring; it does not contain fabricated participant results.
+Pre-registered methods are documented in `docs/evidence/comparative-benchmark-protocol.md` and `docs/evidence/usability-evaluation-protocol.md`. In CI Run #52, all three reference runners completed 20 warm-ups and 100 measured samples per path. Database-only (PHP 8.4.28/MySQL 8.4.13 InnoDB/REPEATABLE-READ) measured mean 3.835 ms, median 3.349 ms, P95 3.785 ms; its transaction covers the wallet reserve service, PHP CSPRNG selection and temporary audit insert. Commit-reveal on the local OP-EVM simulator measured mean 2.739 ms, median 2.738 ms, P95 3.052 ms and mean 315,825 gas. Hybrid KapsulChain with a local VRF mock measured mean 4.582 ms, median 4.559 ms, P95 5.069 ms and mean 539,721 gas. DB and EVM timing boundaries are different and must not be directly ranked; both EVM measurements are local simulation, not live Base Sepolia/VRF or production. No participant responses have been collected. The usability protocol includes tasks, consent/data-minimization safeguards and SUS scoring; it contains no fabricated participant results.
 
 
 ### E. Manual live integrated run
@@ -426,9 +426,9 @@ A repeatable local benchmark has been added:
 - `contracts/scripts/architecture-reference-benchmark.ts`: paired commit-reveal and hybrid EVM paths using a local Chainlink VRF coordinator mock.
 - CI is configured for 20 warm-ups and 100 measured samples per path and uploads the raw JSON outputs in the Playwright artifact.
 
-The benchmark is designed to separate the MySQL transaction timing boundary from local EVM timing. The database-only benchmark passed in [Run #50](https://github.com/kiranaadp/blockchain-gacha-prototype/actions/runs/49216807887) with 100 measured samples: mean 4.180 ms, median 2.802 ms, P95 10.977 ms, min 2.577 ms, max 49.696 ms, standard deviation 6.235 ms. Environment: PHP 8.4.28, MySQL 8.4.13, InnoDB, REPEATABLE-READ. Integrity passed: 120 total reservations/ledger rows/audit rows including warm-ups, available balance Rp0 and reserved balance Rp1,200,000 from an initial Rp1,200,000. This timing covers the Laravel wallet reservation service, PHP CSPRNG mapping, and temporary audit insert in one MySQL transaction; it excludes HTTP, payment, blockchain, and VRF. It is one CI-environment reference, not production throughput.
+The benchmark is designed to separate the MySQL transaction timing boundary from local EVM timing. All three reference paths completed in [CI Run #52](https://github.com/kiranaadp/blockchain-gacha-prototype/actions/runs/49218175388), 20 warm-ups and 100 measured samples per path. Database-only (PHP 8.4.28, MySQL 8.4.13, InnoDB, REPEATABLE-READ) measured mean 3.835 ms, median 3.349 ms, P95 3.785 ms, min 2.844 ms, max 29.825 ms and standard deviation 3.586 ms. Integrity passed: 120 total reservations/ledger/audit rows including warm-ups, available balance Rp0 and reserved balance Rp1,200,000 from an initial Rp1,200,000. Commit-reveal local EVM measured mean 2.739 ms, median 2.738 ms, P95 3.052 ms and mean total gas 315,825.43. Hybrid KapsulChain local EVM + VRF mock measured mean 4.582 ms, median 4.559 ms, P95 5.069 ms and mean total gas 539,720.9. Detailed summaries and interpretation boundaries are in [comparative-benchmark-protocol.md](evidence/comparative-benchmark-protocol.md); raw arrays are stored in [the Run #52 CI artifact](https://github.com/kiranaadp/blockchain-gacha-prototype/actions/runs/49218175388/artifacts/16719154343).
 
-The local EVM runner was previously blocked because the mock-subscription funding call was accidentally commented by a literal escaped newline. This code defect has been corrected and an explicit balance/consumer assertion added; the latest rerun is pending. Do not publish commit-reveal or hybrid numbers until that run passes and raw JSON results are inspected. None of these local benchmarks measures live Base Sepolia latency, VRF billing, RPC delay, or production cost.
+The MySQL timing is one database transaction, whereas EVM timing includes local simulated transaction submissions and receipt waits. The two should not be directly ranked as equivalent end-to-end timings. Both EVM designs ran on a local simulated OP EVM; hybrid used a local Chainlink VRF v2.5 mock. They do not measure Base Sepolia latency, external RPC, live VRF fulfillment, subscription billing, or production cost. Commit-reveal remains a minimal baseline with a reveal-withholding liveness risk. No local gas value is converted to Rupiah.
 
 ### D. Usability study materials
 
@@ -454,3 +454,18 @@ Official Chainlink documentation explains that subscription VRF charges are fina
 ### C. Usability participant pack
 
 The Indonesian participant pack now contains participant information, consent, researcher contact and data-retention fields, facilitator instructions, seven task scenarios, SUS items, and the requirement for institutional ethics approval when applicable. The anonymized CSV contains blank records only. No human participant has been recruited or surveyed; no usability score is claimed.
+
+
+## 13. Benchmark result addendum — CI Run #52 (14 December 2026)
+
+Run #52 [completed successfully](https://github.com/kiranaadp/blockchain-gacha-prototype/actions/runs/49218175388) with all three CI jobs successful. The backend job ran the MySQL database-only benchmark and the paired local-EVM commit-reveal/hybrid benchmark. Artifact: [playwright-e2e-artifacts](https://github.com/kiranaadp/blockchain-gacha-prototype/actions/runs/49218175388/artifacts/16719154343).
+
+| Local reference path | Samples | Mean latency | Median | P95 | Mean gas |
+|---|---:|---:|---:|---:|---:|
+| MySQL/InnoDB database-only transaction | 100 | 3.835 ms | 3.349 ms | 3.785 ms | — |
+| Commit-reveal (Hardhat OP-EVM simulator) | 100 | 2.739 ms | 2.738 ms | 3.052 ms | 315,825.43 |
+| Hybrid GachaAuditDraw + local VRF mock (Hardhat OP-EVM simulator) | 100 | 4.582 ms | 4.559 ms | 5.069 ms | 539,720.9 |
+
+These are reference-harness measurements only. The database timing boundary is one MySQL transaction; the local EVM measurements include transaction receipt waits and simulated fulfillment. Do not directly compare them as equal end-to-end times. No local EVM/VRF mock result is a live testnet result or a Rupiah fee estimate.
+
+The latest VRF fee script additionally reads the coordinator `RandomWordsFulfilled` billing event and requires its LINK/native `payment` to reconcile against the matching subscription balance delta. It has CI synthetic test coverage for both billing modes and mismatch rejection. A real per-draw IDR cost is not yet available because a new live VRF batch and dated FX snapshot have not been run/recorded.
