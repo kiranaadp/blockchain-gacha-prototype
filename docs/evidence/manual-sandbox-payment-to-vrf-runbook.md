@@ -74,3 +74,20 @@ The command is read-only. It checks the settlement/webhook flags, matching user 
 Use a fresh test player wallet whose opening balance is zero for the strict ledger-total reconciliation. If the wallet has pre-existing manually seeded funds, document the opening balance separately rather than treating the ledger-total mismatch as a transaction failure. The command reads Laravel/MySQL records only; independently cross-check both transaction hashes and the fulfillment state using the public audit endpoint or Base Sepolia explorer before using the result in the paper.
 
 This verifier does not create or settle a Midtrans transaction, submit a pull, run a relayer, or trigger VRF. Those operations still need to occur in the application/testnet environment using authorized accounts. Never put private keys or Midtrans server keys in the runbook or research artifact.
+
+
+## On-chain verification after database reconciliation
+
+After the PHP verifier reports a matching same-wallet order and pull, independently verify the Base Sepolia request and fulfillment events with the read-only contract script from `contracts/`:
+
+```bash
+LIVE_PULL_ID=0x... \
+LIVE_REQUEST_TX_HASH=0x... \
+LIVE_FULFILLMENT_TX_HASH=0x... \
+GACHA_CONTRACT_ADDRESS=0x... \
+npm run verify:live-draw
+```
+
+The script uses the configured `BASE_SEPOLIA_RPC_URL` and the Base Sepolia Hardhat network. It requires `DEPLOYER_PRIVATE_KEY` only because that network profile is configured with an account; it never signs or sends a transaction. It checks both transaction receipts, the exact `DrawRequested` and `DrawFulfilled` events for the Pull ID, matching VRF request ID, stored FULFILLED state, random word, prize ID, configuration version/hash, and the contract's `previewPrizeForRandomWord` result. It outputs a JSON evidence file with block numbers, timestamps, gas used, effective gas price, and Base L1 fee when exposed by the RPC provider.
+
+Preserve this JSON together with the PHP verifier output and redacted Midtrans Sandbox order evidence. The DB verifier ties the top-up and reservation to the same wallet; the on-chain verifier independently proves the draw event/state. Only matching IDs across both reports support the integrated claim. Neither verifier submits or modifies any transaction.
