@@ -35,6 +35,9 @@ const rows = fulfilled.map((x) => {
   const fulfillmentWei = BigInt(x.fulfillment_gas_used) * BigInt(x.fulfillment_effective_gas_price_wei) + BigInt(x.fulfillment_l1_fee_wei);
   const subscriptionLinkJuels = BigInt(x.subscription_link_billed_juels);
   const subscriptionNativeWei = BigInt(x.subscription_native_billed_wei);
+  if (subscriptionLinkJuels < 0n || subscriptionNativeWei < 0n) {
+    return { sample: x.sample, pull_id: x.pull_id, complete: false, reason: "Subscription balance increased during the sample; isolate funding/withdrawals and unrelated requests before attributing billing." };
+  }
   const l2AndL1Eth = Number(requestWei + fulfillmentWei) / 1e18;
   const link = Number(subscriptionLinkJuels) / 1e18;
   const nativeSubscriptionEth = Number(subscriptionNativeWei) / 1e18;
