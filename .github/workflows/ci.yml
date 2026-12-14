@@ -29,12 +29,27 @@ jobs:
     name: Backend Laravel + Real TCP MQTT Broker
     runs-on: ubuntu-latest
     needs: contracts
+    services:
+      mysql:
+        image: mysql:8.4
+        env:
+          MYSQL_ROOT_PASSWORD: root
+          MYSQL_DATABASE: kapsulchain_test
+          MYSQL_USER: kapsulchain
+          MYSQL_PASSWORD: kapsulchain-test-password
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd="mysqladmin ping -h 127.0.0.1 -u root -proot"
+          --health-interval=10s
+          --health-timeout=5s
+          --health-retries=10
     steps:
       - uses: actions/checkout@v4
       - uses: shivammathur/setup-php@v2
         with:
           php-version: "8.4"
-          extensions: pdo_sqlite, sqlite3, openssl, mbstring
+          extensions: pdo_sqlite, sqlite3, pdo_mysql, openssl, mbstring
           coverage: none
       - uses: actions/setup-node@v4
         with:
@@ -59,6 +74,18 @@ jobs:
           cp .env.example .env
           php artisan key:generate
           php vendor/bin/phpunit --testdox
+      - name: Run MySQL/InnoDB wallet concurrency integration suite
+        working-directory: backend
+        env:
+          APP_ENV: testing
+          DB_CONNECTION: mysql
+          DB_HOST: 127.0.0.1
+          DB_PORT: 3306
+          DB_DATABASE: kapsulchain_test
+          DB_USERNAME: kapsulchain
+          DB_PASSWORD: kapsulchain-test-password
+          DB_URL: ""
+        run: php vendor/bin/phpunit -c phpunit.mysql.xml --testdox
       - name: Install Playwright Chromium browser
         working-directory: backend
         run: npx playwright install --with-deps chromium
