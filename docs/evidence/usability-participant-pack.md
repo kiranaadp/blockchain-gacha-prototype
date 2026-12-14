@@ -22,6 +22,14 @@ Bacakan teks berikut sebelum sesi.
 
 ## 3. Formulir persetujuan
 
+Lengkapi informasi kontak penelitian dan kebijakan penyimpanan sebelum rekrutmen; jangan membiarkannya kosong pada lembar yang diberikan kepada peserta.
+
+- Nama peneliti/fasilitator: __________________
+- Program studi/institusi: __________________
+- Email kontak penelitian: __________________
+- Dosen pembimbing/kontak etik (bila berlaku): __________________
+- Lokasi dan periode penyimpanan data: __________________
+- Lama penyimpanan dan tanggal penghapusan yang direncanakan: __________________
 - Kode peserta: `P01`–`P20`
 - Konfirmasi usia 18 tahun atau lebih: Ya / Tidak
 - Tujuan, prosedur, dan sifat simulasi sudah dijelaskan: Ya / Tidak
@@ -104,3 +112,13 @@ Pastikan seluruh jawaban berada pada rentang 1–5. Jangan mengubah urutan atau 
 - Laporkan jumlah peserta yang menyelesaikan sesi, task completion, waktu per tugas, bantuan, kesalahan, skor SUS (mean, median, standar deviasi, rentang), serta komentar yang dianonimkan.
 - Nyatakan cara rekrutmen, karakteristik agregat yang relevan, dan keterbatasan convenience sampling.
 - Jangan mengisi baris kosong dengan data simulasi dan jangan menyatakan hasil SUS sebelum respons nyata terkumpul.
+
+
+## 8. Pemeriksaan sebelum rekrutmen
+
+Sebelum mulai mengundang peserta, fasilitator wajib:
+- Mengisi seluruh detail kontak peneliti/institusi dan periode retensi data di bagian persetujuan.
+- Memastikan izin kampus/dosen pembimbing atau persetujuan etik institusi bila diwajibkan.
+- Melakukan uji keterbacaan SUS versi Indonesia kepada sejumlah kecil pembaca awal; catat setiap perubahan redaksi sebelum pengambilan data utama dan jangan mengganti butir setelah data utama mulai dikumpulkan.
+- Menyiapkan prototipe demo dengan akun/saldo fiktif yang tidak terhubung ke provider pembayaran live.
+- Memastikan formulir persetujuan disimpan terpisah dari CSV respons dan catatan tugas.
