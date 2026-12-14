@@ -1,8 +1,10 @@
 #!/usr/bin/env node
 /**
- * Converts completed VRF batch evidence into a transparent indicative IDR cost table.
- * Requires dated FX assumptions supplied by the operator. Missing L1 fee data is
- * treated as incomplete, never silently assumed to be zero.
+ * Converts completed VRF batch evidence into an indicative IDR cost table.
+ * The relayer-paid request transaction is added to the actual subscription debit.
+ * The fulfillment receipt is retained for audit but is NOT added separately,
+ * because the VRF subscription charge already covers fulfillment/verification work.
+ * Requires dated FX assumptions supplied by the operator. Missing data is incomplete.
  */
 import fs from "node:fs";
 
@@ -32,24 +34,32 @@ const rows = fulfilled.map((x) => {
     return { sample: x.sample, pull_id: x.pull_id, complete: false, reason: "Missing receipt L1 fee or subscription billing delta." };
   }
   const requestWei = BigInt(x.request_gas_used) * BigInt(x.request_effective_gas_price_wei) + BigInt(x.request_l1_fee_wei);
-  const fulfillmentWei = BigInt(x.fulfillment_gas_used) * BigInt(x.fulfillment_effective_gas_price_wei) + BigInt(x.fulfillment_l1_fee_wei);
+  const fulfillmentReceiptWei = BigInt(x.fulfillment_gas_used) * BigInt(x.fulfillment_effective_gas_price_wei) + BigInt(x.fulfillment_l1_fee_wei);
   const subscriptionLinkJuels = BigInt(x.subscription_link_billed_juels);
   const subscriptionNativeWei = BigInt(x.subscription_native_billed_wei);
   if (subscriptionLinkJuels < 0n || subscriptionNativeWei < 0n) {
     return { sample: x.sample, pull_id: x.pull_id, complete: false, reason: "Subscription balance increased during the sample; isolate funding/withdrawals and unrelated requests before attributing billing." };
   }
-  const l2AndL1Eth = Number(requestWei + fulfillmentWei) / 1e18;
+  const requestNetworkEth = Number(requestWei) / 1e18;
+  const fulfillmentReceiptNetworkEthInformationalOnly = Number(fulfillmentReceiptWei) / 1e18;
   const link = Number(subscriptionLinkJuels) / 1e18;
   const nativeSubscriptionEth = Number(subscriptionNativeWei) / 1e18;
-  const chainCostIdr = (l2AndL1Eth + nativeSubscriptionEth) * ethIdr + link * linkIdr;
+  const relayerRequestCostIdr = requestNetworkEth * ethIdr;
+  const subscriptionCostIdr = nativeSubscriptionEth * ethIdr + link * linkIdr;
+  const totalIdr = relayerRequestCostIdr + subscriptionCostIdr;
   return {
     sample: x.sample,
     pull_id: x.pull_id,
     complete: true,
-    request_and_fulfillment_network_eth: l2AndL1Eth,
+    relayer_request_network_eth: requestNetworkEth,
+    relayer_request_cost_idr: Number(relayerRequestCostIdr.toFixed(2)),
     subscription_link: link,
+    subscription_link_cost_idr: Number((link * linkIdr).toFixed(2)),
     subscription_native_eth: nativeSubscriptionEth,
-    indicative_total_idr: Number(chainCostIdr.toFixed(2)),
+    subscription_native_cost_idr: Number((nativeSubscriptionEth * ethIdr).toFixed(2)),
+    subscription_cost_idr: Number(subscriptionCostIdr.toFixed(2)),
+    fulfillment_receipt_network_eth_informational_only: fulfillmentReceiptNetworkEthInformationalOnly,
+    indicative_total_idr: Number(totalIdr.toFixed(2)),
   };
 });
 const complete = rows.filter((x) => x.complete);
@@ -71,7 +81,9 @@ const result = {
     "This is a testnet cost conversion using explicit operator-supplied FX assumptions.",
     "Do not present as production cost or quote it as a production fee.",
     "Subscription balance deltas are attributable to a draw only when no unrelated subscription activity occurs during that sample.",
-    "If receipt L1 fee fields are unavailable, that sample is marked incomplete rather than treating the missing fee as zero.",
+    "The user's relayer request transaction is added directly (gasUsed × effectiveGasPrice + Base L1 fee).",
+    "The fulfillment transaction receipt is retained for audit but is not added separately: the Chainlink subscription debit covers VRF fulfillment/verification service costs, so adding both would risk double-counting.",
+    "If request or fulfillment receipt L1 fee fields or subscription deltas are unavailable, that sample is marked incomplete rather than treating the missing fee as zero.",
     "Native and LINK subscription balances may have tiny rounding/display differences; raw integer units are retained in the source batch file."
   ]
 };
