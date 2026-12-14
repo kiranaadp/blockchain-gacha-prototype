@@ -200,7 +200,7 @@ try {
     ], JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR).PHP_EOL;
 
     if (! $passed) {
-        exit(1);
+        throw new RuntimeException('Database-only benchmark integrity assertions failed.');
     }
 } finally {
     try {
