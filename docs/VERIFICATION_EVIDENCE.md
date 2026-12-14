@@ -384,7 +384,9 @@ This is a mapping consistency check against the deployed configuration; it is no
 
 ### C. VRF fee and cost analysis
 
-The repeated-VRF runner now records Base receipt `l1Fee` when exposed by the RPC receipt and checks that the on-chain prize ID matches the contract preview. A conversion utility is available as `npm run vrf:cost -- vrf-batch-results.json`. It requires operator-supplied `ETH_IDR`, `LINK_IDR`, `FX_TIMESTAMP`, and `FX_SOURCE`. It marks a sample incomplete if required L1 fee or subscription balance-delta data is missing; it does not silently treat missing fees as zero.
+The repeated-VRF runner records Base receipt `l1Fee` when exposed by the RPC receipt and checks that the on-chain prize ID matches the contract preview. A conversion utility is available as `npm run vrf:cost -- vrf-batch-results.json`. It requires operator-supplied `ETH_IDR`, `LINK_IDR`, `FX_TIMESTAMP`, and `FX_SOURCE`. It marks a sample incomplete if required receipt L1 fee or subscription balance-delta data is missing; it does not silently treat missing fees as zero.
+
+The cost attribution was hardened to avoid double-counting: the relayer-paid request transaction (execution gas plus Base L1 fee) is added to the actual LINK/native subscription debit. The fulfillment receipt remains recorded for audit but is not added a second time because the VRF subscription billing includes the fulfillment/verification service costs. The methodology is documented in [vrf-cost-measurement-guide.md](evidence/vrf-cost-measurement-guide.md), and a synthetic arithmetic self-test has been added to CI; synthetic values are not research observations.
 
 Any resulting figure is an indicative testnet cost under the supplied FX assumptions, not a production Rupiah cost. Subscription balance deltas are attributable to a single draw only when no unrelated requests, funding, or withdrawals occur during the measurement interval.
 
