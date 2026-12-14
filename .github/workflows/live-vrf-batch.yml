@@ -60,9 +60,9 @@ jobs:
             printf 'BASE_SEPOLIA_RPC_URL=%s\n' "$BASE_SEPOLIA_RPC_URL"
             printf 'DEPLOYER_PRIVATE_KEY=%s\n' "$DEPLOYER_PRIVATE_KEY"
           } > .env
-      - name: Verify contract network, machine, roles, config, and subscription
+      - name: Read-only preflight for contract roles, active config, machine, and VRF subscription
         working-directory: contracts
-        run: npm run vrf:setup
+        run: npm run vrf:preflight
       - name: Execute repeated live VRF draws
         working-directory: contracts
         run: npm run vrf:batch
