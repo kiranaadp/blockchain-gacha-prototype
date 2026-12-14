@@ -153,9 +153,9 @@ for (let index = 0; index < sampleCount; index += 1) {
     domain, types: TYPES, primaryType: "PullAuthorization", message: auth,
   });
 
+  const subscriptionBefore = await readSubscription();
   const startedAt = new Date().toISOString();
   const started = performance.now();
-  const subscriptionBefore = await readSubscription();
   let requestHash: `0x${string}` | null = null;
 
   try {
@@ -234,10 +234,12 @@ for (let index = 0; index < sampleCount; index += 1) {
       request_block: requestReceipt.blockNumber.toString(),
       request_gas_used: requestReceipt.gasUsed.toString(),
       request_effective_gas_price_wei: requestReceipt.effectiveGasPrice.toString(),
+      request_l1_fee_wei: String((requestReceipt as typeof requestReceipt & { l1Fee?: bigint }).l1Fee ?? ""),
       fulfillment_tx_hash: fulfillmentEvent.transactionHash,
       fulfillment_block: fulfillmentReceipt.blockNumber.toString(),
       fulfillment_gas_used: fulfillmentReceipt.gasUsed.toString(),
       fulfillment_effective_gas_price_wei: fulfillmentReceipt.effectiveGasPrice.toString(),
+      fulfillment_l1_fee_wei: String((fulfillmentReceipt as typeof fulfillmentReceipt & { l1Fee?: bigint }).l1Fee ?? ""),
       subscription_link_balance_before_juels: subscriptionBefore[0].toString(),
       subscription_link_balance_after_juels: subscriptionAfter[0].toString(),
       subscription_link_billed_juels: (subscriptionBefore[0] - subscriptionAfter[0]).toString(),
@@ -249,9 +251,13 @@ for (let index = 0; index < sampleCount; index += 1) {
       prize_id: draw.prizeId,
       config_hash: draw.configHash,
       preview_match: draw.prizeId === expectedPrize,
+      preview_expected_prize_id: expectedPrize,
       latency_ms: latencyMs,
     });
     persist();
+    if (draw.prizeId !== expectedPrize) {
+      throw new Error(`On-chain prize ${draw.prizeId} does not match preview ${expectedPrize}.`);
+    }
     console.log(`[${index + 1}/${sampleCount}] FULFILLED in ${latencyMs} ms; request ${requestHash}`);
   } catch (error) {
     results.push({
