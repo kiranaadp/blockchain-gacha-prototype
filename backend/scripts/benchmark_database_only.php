@@ -41,6 +41,22 @@ function benchmarkPercentile(array $values, float $p): ?float
     return round((float) $values[$index], 3);
 }
 
+function benchmarkMedian(array $values): ?float
+{
+    if ($values === []) {
+        return null;
+    }
+
+    sort($values, SORT_NUMERIC);
+    $count = count($values);
+    $middle = intdiv($count, 2);
+    $median = ($count % 2 === 0)
+        ? (((float) $values[$middle - 1] + (float) $values[$middle]) / 2)
+        : (float) $values[$middle];
+
+    return round($median, 3);
+}
+
 function benchmarkSummary(array $values): array
 {
     if ($values === []) {
@@ -52,7 +68,7 @@ function benchmarkSummary(array $values): array
     return [
         'count' => count($values),
         'mean_ms' => round($mean, 3),
-        'median_ms' => benchmarkPercentile($values, 50),
+        'median_ms' => benchmarkMedian($values),
         'p95_ms' => benchmarkPercentile($values, 95),
         'min_ms' => round(min($values), 3),
         'max_ms' => round(max($values), 3),
