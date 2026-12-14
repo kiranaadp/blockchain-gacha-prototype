@@ -391,3 +391,8 @@ Any resulting figure is an indicative testnet cost under the supplied FX assumpt
 ### D. Comparative and usability study preparation
 
 Pre-registered methods are documented in `docs/evidence/comparative-benchmark-protocol.md` and `docs/evidence/usability-evaluation-protocol.md`. No comparative measurements or participant responses have yet been collected. The benchmark protocol explicitly distinguishes the trust models and timing boundaries of database-only, commit-reveal, and hybrid designs. The usability protocol includes tasks, consent/data-minimization safeguards, and SUS scoring; it does not contain fabricated participant results.
+
+
+### E. Manual live integrated run
+
+The manual execution checklist is available at [manual-sandbox-payment-to-vrf-runbook.md](evidence/manual-sandbox-payment-to-vrf-runbook.md). It requires one real Midtrans Sandbox BCA VA settlement, then sequential pulls against the same wallet, with every top-up, reservation, request, fulfillment, and balance reconciliation linked by IDs. It is a procedure only; no new live payment or integrated VRF run is claimed by this document.
