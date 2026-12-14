@@ -89,6 +89,29 @@ jobs:
           DB_PASSWORD: kapsulchain-test-password
           DB_URL: ""
         run: php vendor/bin/phpunit -c phpunit.mysql.xml --testdox
+      - name: Run database-only MySQL architecture benchmark
+        working-directory: backend
+        env:
+          APP_ENV: testing
+          DB_CONNECTION: mysql
+          DB_HOST: 127.0.0.1
+          DB_PORT: 3306
+          DB_DATABASE: kapsulchain_test
+          DB_USERNAME: kapsulchain
+          DB_PASSWORD: kapsulchain-test-password
+          DB_URL: ""
+          BENCHMARK_WARMUP: "20"
+          BENCHMARK_SAMPLES: "100"
+          DB_BENCHMARK_OUTPUT: storage/app/architecture-db-only-results.json
+        run: php scripts/benchmark_database_only.php
+      - name: Run commit-reveal and hybrid local EVM architecture benchmarks
+        working-directory: contracts
+        env:
+          BENCHMARK_WARMUP: "20"
+          BENCHMARK_SAMPLES: "100"
+          ARCH_BENCHMARK_OUTPUT: architecture-benchmark-results.json
+          GITHUB_SHA: ${{ github.sha }}
+        run: npm run benchmark:architecture
       - name: Install Playwright Chromium browser
         working-directory: backend
         run: npx playwright install --with-deps chromium
@@ -103,6 +126,8 @@ jobs:
           path: |
             backend/tests/e2e/screenshots
             backend/test-results
+            backend/storage/app/architecture-db-only-results.json
+            contracts/architecture-benchmark-results.json
           if-no-files-found: warn
 
   iot-firmware-and-mqtt:
