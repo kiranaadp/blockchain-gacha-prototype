@@ -63,7 +63,9 @@ function benchmarkSummary(array $values): array
         return ['count' => 0, 'mean_ms' => null, 'median_ms' => null, 'p95_ms' => null, 'min_ms' => null, 'max_ms' => null, 'stddev_ms' => null];
     }
     $mean = array_sum($values) / count($values);
-    $variance = array_sum(array_map(static fn (float $value): float => ($value - $mean) ** 2, $values)) / count($values);
+    // Sample standard deviation (n - 1), consistent with the Student-t confidence intervals.
+    $variance = array_sum(array_map(static fn (float $value): float => ($value - $mean) ** 2, $values))
+        / max(1, count($values) - 1);
 
     return [
         'count' => count($values),
