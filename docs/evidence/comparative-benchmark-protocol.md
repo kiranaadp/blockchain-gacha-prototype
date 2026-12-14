@@ -1,6 +1,6 @@
 # Pre-registered Comparative Benchmark Protocol
 
-**Status:** protocol prepared; measurements not yet collected.
+**Status:** reproducible benchmark runners added; the first measured CI run is pending. The harness distinguishes MySQL application/database timing from local EVM transaction timing.
 
 ## Research question
 
@@ -40,3 +40,20 @@ Compare three approaches for recording and verifying a paid gacha draw:
 - Use paired or blocked comparisons where practical; report confidence intervals.
 - Do not claim the hybrid is faster or cheaper unless the measured boundary and cost basis are comparable.
 - The current repository contains no equivalent commit-reveal implementation or controlled baseline runner. Until those exist and are tested, retain only a qualitative architecture comparison in the paper.
+
+
+## Executable reference harness (added 14 December 2026)
+
+The repository now contains three runnable reference paths:
+
+- **Database-only:** `backend/scripts/benchmark_database_only.php` runs against MySQL/InnoDB. Each measured sample performs a real `WalletLedgerService::reserveForPull` call, a PHP CSPRNG 70/25/5 prize selection, and a private audit insert in one database transaction.
+- **Commit-reveal:** `contracts/contracts/CommitRevealReference.sol` and `contracts/scripts/architecture-reference-benchmark.ts` implement a minimal three-transaction reference: server commitment, player seed contribution, and server reveal.
+- **Hybrid:** the same EVM runner deploys `GachaAuditDraw`, signs EIP-712 authorizations, submits `requestDraw`, and fulfills through `LocalVRFCoordinatorV2_5Mock`.
+
+Both runners are configured for 20 warm-up trials and 100 measured trials per architecture in CI. The EVM runner alternates commit-reveal/hybrid order by trial. It records per-sample timings and gas units and summarizes mean, median, P95, min, max, and standard deviation. The MySQL runner records database version, InnoDB engine, transaction isolation, timing samples, and wallet/ledger reconciliation.
+
+### Interpretation boundary
+
+These are **local reference measurements**, not a claim about live Base Sepolia latency, Chainlink VRF billing, fiat payment processing, or production throughput. Database-only is a MySQL transaction measurement. Commit-reveal and hybrid timings are local simulated-EVM measurements. Do not collapse the three numbers into one ranking or imply equivalent trust guarantees. The commit-reveal contract is a minimal comparison model and has a reveal-withholding liveness risk; it is not a production implementation.
+
+The CI job uploads both raw JSON files as part of `playwright-e2e-artifacts`. No numeric benchmark result should be reported until the CI benchmark step completes successfully and the JSON artifacts have been inspected.
