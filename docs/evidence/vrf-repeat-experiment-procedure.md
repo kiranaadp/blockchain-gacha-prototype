@@ -11,11 +11,12 @@ The output records, per sample:
 - Pull ID and VRF request ID.
 - Request and fulfillment transaction hashes and block numbers.
 - Request and fulfillment gas used and effective gas price from their receipts.
+- Chainlink subscription LINK/native balance immediately before and after each draw, including the observed billing delta.
 - Random word, prize ID, configuration hash, and contract-preview match.
 - Client-observed latency in milliseconds.
 - Failure or timeout state, with partial results persisted after every sample.
 
-The output does not contain private keys. Fulfillment receipt fees are retained as receipt data only; they must not be substituted for Chainlink subscription billing. A separate subscription-balance/billing record is required for a complete operator cost calculation.
+The output does not contain private keys. Fulfillment receipt fees are retained as receipt data only; they must not be substituted for Chainlink subscription billing. The runner samples the subscription balance before and after each draw. This delta is attributable to the draw only if no unrelated request, funding, or withdrawal uses the same subscription during the measurement window.
 
 ## Prerequisites
 
@@ -24,7 +25,7 @@ The output does not contain private keys. Fulfillment receipt fees are retained 
 - GACHA_CONTRACT_ADDRESS pointing to the deployed contract.
 - The configured machine (default GACHA-001) registered and active.
 - An active prize configuration.
-- Chainlink VRF v2.5 subscription funded with sufficient testnet LINK and the deployed contract authorized as a consumer.
+- VRF_SUBSCRIPTION_ID for the deployed Chainlink VRF v2.5 subscription, funded with sufficient testnet LINK and with the deployed contract authorized as a consumer.
 - BACKEND_SIGNER_KEY if the backend signer is not the relayer account. The key must correspond to BACKEND_SIGNER_ROLE.
 
 An optional TEST_PLAYER_PRIVATE_KEY can be supplied. If omitted, the runner uses a configured secondary network account when available, or generates an ephemeral local signer for the player authorization. This remains a direct contract test and does not create or debit a Laravel wallet balance.
@@ -51,6 +52,7 @@ Optional environment variables:
 | VRF_POLL_INTERVAL_MS | 3000 | Poll interval. |
 | VRF_BATCH_OUTPUT | vrf-batch-results.json | Local JSON evidence output path. |
 | INITIAL_MACHINE_CODE | GACHA-001 | Registered machine code. |
+| VRF_SUBSCRIPTION_ID | required | Chainlink VRF v2.5 subscription ID used by the deployed contract. |
 
 The runner stops after a timed-out sample and preserves partial output. Review the pending request before retrying; do not blindly create another draw for the same business transaction.
 
