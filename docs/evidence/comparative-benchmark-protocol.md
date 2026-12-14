@@ -1,6 +1,6 @@
 # Pre-registered Comparative Benchmark Protocol
 
-**Status:** all three reference runners completed 100 measured samples each (after 20 warm-ups) in CI Run #52. The database-only transaction, local commit-reveal, and local hybrid-EVM timing boundaries are reported separately; they are not a single apples-to-apples latency ranking.
+**Status:** all three reference runners completed 100 measured samples each (after 20 warm-ups) in CI Run #72. The database-only transaction, local commit-reveal, and local hybrid-EVM timing boundaries are reported separately; they are not a single apples-to-apples latency ranking.
 
 ## Research question
 
@@ -56,12 +56,12 @@ Both runners are configured for 20 warm-up trials and 100 measured trials per ar
 
 These are **local reference measurements**, not a claim about live Base Sepolia latency, Chainlink VRF billing, fiat payment processing, or production throughput. Database-only is a MySQL transaction measurement. Commit-reveal and hybrid timings are local simulated-EVM measurements. Do not collapse the three numbers into one ranking or imply equivalent trust guarantees. The commit-reveal contract is a minimal comparison model and has a reveal-withholding liveness risk; it is not a production implementation.
 
-The CI job uploads both raw JSON files as part of `playwright-e2e-artifacts`. The Run #52 artifact was inspected and the observed local reference results are recorded below. Do not interpret them as live-testnet or production measurements.
+The CI job uploads both raw JSON files as part of `playwright-e2e-artifacts`. The Run #72 artifact was inspected and the observed local reference results are recorded below. Do not interpret them as live-testnet or production measurements.
 
 
 ## Measured CI reference results (14 December 2026)
 
-[GitHub Actions Run #52](https://github.com/kiranaadp/blockchain-gacha-prototype/actions/runs/49218175388) successfully completed the backend benchmark job. Each architecture had 20 warm-up trials and 100 measured samples. The raw JSON files were uploaded in artifact [playwright-e2e-artifacts](https://github.com/kiranaadp/blockchain-gacha-prototype/actions/runs/49218175388/artifacts/16719154343).
+[GitHub Actions Run #72](https://github.com/kiranaadp/blockchain-gacha-prototype/actions/runs/49218175388) successfully completed the backend benchmark job. Each architecture had 20 warm-up trials and 100 measured samples. The raw JSON files were uploaded in artifact [playwright-e2e-artifacts](https://github.com/kiranaadp/blockchain-gacha-prototype/actions/runs/49218175388/artifacts/16719154343).
 
 ### Latency and gas observations
 
