@@ -1,9 +1,9 @@
 #!/usr/bin/env node
 /**
  * Converts completed VRF batch evidence into an indicative IDR cost table.
- * The relayer-paid request transaction is added to the actual subscription debit.
- * The fulfillment receipt is retained for audit but is NOT added separately,
- * because the VRF subscription charge already covers fulfillment/verification work.
+ * The relayer-paid request transaction is added to the exact coordinator-reported
+ * VRF fulfillment payment. The coordinator payment must reconcile to the observed
+ * subscription balance delta. The fulfilling oracle's receipt is audit-only.
  * Requires dated FX assumptions supplied by the operator. Missing data is incomplete.
  */
 import fs from "node:fs";
@@ -28,10 +28,11 @@ const rows = fulfilled.map((x) => {
     x.request_gas_used, x.request_effective_gas_price_wei, x.request_l1_fee_wei,
     x.fulfillment_gas_used, x.fulfillment_effective_gas_price_wei, x.fulfillment_l1_fee_wei,
     x.subscription_link_billed_juels, x.subscription_native_billed_wei,
+    x.coordinator_payment, x.coordinator_native_payment, x.coordinator_fulfillment_success,
   ];
   const complete = required.every((v) => v !== undefined && v !== null && String(v) !== "");
   if (!complete) {
-    return { sample: x.sample, pull_id: x.pull_id, complete: false, reason: "Missing receipt L1 fee or subscription billing delta." };
+    return { sample: x.sample, pull_id: x.pull_id, complete: false, reason: "Missing request/fulfillment receipt, coordinator billing event, or subscription balance delta." };
   }
   const requestWei = BigInt(x.request_gas_used) * BigInt(x.request_effective_gas_price_wei) + BigInt(x.request_l1_fee_wei);
   const fulfillmentReceiptWei = BigInt(x.fulfillment_gas_used) * BigInt(x.fulfillment_effective_gas_price_wei) + BigInt(x.fulfillment_l1_fee_wei);
@@ -40,10 +41,32 @@ const rows = fulfilled.map((x) => {
   if (subscriptionLinkJuels < 0n || subscriptionNativeWei < 0n) {
     return { sample: x.sample, pull_id: x.pull_id, complete: false, reason: "Subscription balance increased during the sample; isolate funding/withdrawals and unrelated requests before attributing billing." };
   }
+  if (x.coordinator_fulfillment_success !== true) {
+    return { sample: x.sample, pull_id: x.pull_id, complete: false, reason: "Coordinator RandomWordsFulfilled event does not report success=true." };
+  }
+  const coordinatorPayment = BigInt(x.coordinator_payment);
+  if (coordinatorPayment < 0n) {
+    return { sample: x.sample, pull_id: x.pull_id, complete: false, reason: "Coordinator-reported payment is negative." };
+  }
+  const nativePayment = x.coordinator_native_payment === true || String(x.coordinator_native_payment).toLowerCase() === "true";
+  const expectedLinkDelta = nativePayment ? 0n : coordinatorPayment;
+  const expectedNativeDelta = nativePayment ? coordinatorPayment : 0n;
+  if (subscriptionLinkJuels !== expectedLinkDelta || subscriptionNativeWei !== expectedNativeDelta) {
+    return {
+      sample: x.sample,
+      pull_id: x.pull_id,
+      complete: false,
+      reason: "Coordinator payment does not reconcile exactly with LINK/native subscription balance deltas; isolate unrelated subscription activity.",
+      coordinator_payment: coordinatorPayment.toString(),
+      native_payment: nativePayment,
+      observed_link_delta_juels: subscriptionLinkJuels.toString(),
+      observed_native_delta_wei: subscriptionNativeWei.toString(),
+    };
+  }
   const requestNetworkEth = Number(requestWei) / 1e18;
   const fulfillmentReceiptNetworkEthInformationalOnly = Number(fulfillmentReceiptWei) / 1e18;
-  const link = Number(subscriptionLinkJuels) / 1e18;
-  const nativeSubscriptionEth = Number(subscriptionNativeWei) / 1e18;
+  const link = nativePayment ? 0 : Number(coordinatorPayment) / 1e18;
+  const nativeSubscriptionEth = nativePayment ? Number(coordinatorPayment) / 1e18 : 0;
   const relayerRequestCostIdr = requestNetworkEth * ethIdr;
   const subscriptionCostIdr = nativeSubscriptionEth * ethIdr + link * linkIdr;
   const totalIdr = relayerRequestCostIdr + subscriptionCostIdr;
@@ -57,6 +80,11 @@ const rows = fulfilled.map((x) => {
     subscription_link_cost_idr: Number((link * linkIdr).toFixed(2)),
     subscription_native_eth: nativeSubscriptionEth,
     subscription_native_cost_idr: Number((nativeSubscriptionEth * ethIdr).toFixed(2)),
+    coordinator_payment: coordinatorPayment.toString(),
+    coordinator_native_payment: nativePayment,
+    coordinator_payment_reconciles_to_subscription_delta: true,
+    observed_subscription_link_delta_juels: subscriptionLinkJuels.toString(),
+    observed_subscription_native_delta_wei: subscriptionNativeWei.toString(),
     subscription_cost_idr: Number(subscriptionCostIdr.toFixed(2)),
     fulfillment_receipt_network_eth_informational_only: fulfillmentReceiptNetworkEthInformationalOnly,
     indicative_total_idr: Number(totalIdr.toFixed(2)),
@@ -87,10 +115,10 @@ const result = {
   limitations: [
     "This is a testnet cost conversion using explicit operator-supplied FX assumptions.",
     "Do not present as production cost or quote it as a production fee.",
-    "Subscription balance deltas are attributable to a draw only when no unrelated subscription activity occurs during that sample.",
-    "The user's relayer request transaction is added directly (gasUsed × effectiveGasPrice + Base L1 fee).",
-    "The fulfillment transaction receipt is retained for audit but is not added separately: the Chainlink subscription debit covers VRF fulfillment/verification service costs, so adding both would risk double-counting.",
-    "If request or fulfillment receipt L1 fee fields or subscription deltas are unavailable, that sample is marked incomplete rather than treating the missing fee as zero.",
+    "The request transaction is paid by the relayer and is added directly (gasUsed × effectiveGasPrice + Base L1 fee).",
+    "The coordinator RandomWordsFulfilled.payment field is used as the actual subscription VRF charge and must match the observed LINK or native balance delta exactly.",
+    "The fulfillment transaction receipt is retained as an oracle/operator network-cost audit record and is not added again to the consumer's cost; the subscription charge already represents the VRF service billing.",
+    "If request or fulfillment receipt L1 fee fields, coordinator billing event fields, or subscription deltas are unavailable or do not reconcile, that sample is marked incomplete rather than assuming zero or inventing an allocation.",
     "Native and LINK subscription balances may have tiny rounding/display differences; raw integer units are retained in the source batch file."
   ]
 };
