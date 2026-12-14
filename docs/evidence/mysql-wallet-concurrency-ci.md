@@ -18,7 +18,7 @@ The test does not change the production wallet implementation. It exercises the 
 - MySQL service: `mysql:8.4`
 - Storage engine checked by the suite: InnoDB
 - Test configuration: `backend/phpunit.mysql.xml`
-- Test class: `backend/tests/Integration/MySql/WalletLedgerConcurrencyTest.php`
+- Test classes: `backend/tests/Integration/MySql/WalletLedgerConcurrencyTest.php` and `backend/tests/Integration/MySql/MidtransWebhookMySqlTest.php`
 - Worker: `backend/tests/Support/mysql-wallet-concurrency-worker.php`
 - Each concurrent worker boots Laravel and opens its own MySQL connection before the start barrier is released.
 
@@ -40,16 +40,10 @@ For the concurrent workloads, each group starts ten PHP workers after all ten ha
 Run #21 passed the original MySQL concurrency suite. Run #25 reran the dedicated MySQL suite after adding the duplicate-settlement webhook case; the MySQL job output was `OK (2 tests, 966 assertions)`. The same workflow also passed the SQLite PHPUnit suite (41 tests, 631 assertions), and its Playwright and other jobs completed successfully.
 
 
-The MySQL/InnoDB test step in Run #21 completed successfully. The complete workflow also passed:
-
-- Smart contracts job: success.
-- IoT firmware and MQTT job: success.
-- Backend job: success, including the existing SQLite PHPUnit suite, the MySQL/InnoDB integration suite, and Playwright browser tests.
-
-The previous workflow attempt on the initial test commit failed at the test's engine-name assertion because the assertion compared a case-normalized engine string with a mixed-case expected value. The assertion was corrected to compare uppercase strings, and the subsequent Run #21 passed.
+Run #21's initial concurrency-only workflow and Run #25's extended workflow both passed their MySQL test steps. The earlier engine-name assertion mismatch was corrected before Run #21.
 
 ## 5. Evidence boundary
 
-This result supports the wallet balance invariants for the tested reservation workloads on MySQL 8.4/InnoDB and the tested concurrency patterns. It does not prove correctness under every possible workload, deployment topology, isolation setting, deadlock pattern, or production load. It also does not establish end-to-end payment-to-draw integration, live VRF latency, production costs, or physical ESP32 dispensing.
+This result supports the wallet balance invariants for the tested reservation workloads on MySQL 8.4/InnoDB and the tested concurrency patterns. The 100-webhook case validates the Laravel webhook endpoint and MySQL ledger idempotency while mocking the provider Status API response; it is not 100 live Midtrans Sandbox settlements or 100 real provider webhook deliveries. The tests do not prove correctness under every possible workload, deployment topology, isolation setting, deadlock pattern, or production load. They also do not establish end-to-end payment-to-draw integration, live VRF latency, production costs, or physical ESP32 dispensing.
 
 The existing 41-test PHPUnit suite remains a separate SQLite in-memory suite. The MySQL result must be reported separately rather than being merged into the SQLite test count.
