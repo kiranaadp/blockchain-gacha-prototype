@@ -92,6 +92,11 @@ jobs:
           DB_PASSWORD: kapsulchain-test-password
           DB_URL: ""
         run: php vendor/bin/phpunit -c phpunit.mysql.xml --testdox
+      - name: Check PHP syntax for research evidence utilities
+        working-directory: backend
+        run: |
+          php -l scripts/benchmark_database_only.php
+          php -l scripts/verify_live_payment_to_vrf.php
       - name: Restore MySQL schema after rollback-based integration tests
         working-directory: backend
         env:
