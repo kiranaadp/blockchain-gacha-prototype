@@ -18,7 +18,8 @@
     "vrf:cost": "node scripts/analyze-vrf-batch-cost.mjs",
     "mapping:active": "hardhat run scripts/evaluate-active-config-mapping.ts --network baseSepolia",
     "vrf:preflight": "hardhat run scripts/preflight-testnet-vrf.ts --network baseSepolia",
-    "benchmark:architecture": "hardhat run scripts/architecture-reference-benchmark.ts --network hardhatOp"
+    "benchmark:architecture": "hardhat run scripts/architecture-reference-benchmark.ts --network hardhatOp",
+    "verify:live-draw": "hardhat run scripts/verify-live-draw-evidence.ts --network baseSepolia"
   },
   "devDependencies": {
     "@nomicfoundation/hardhat-ignition": "^3.1.11",
