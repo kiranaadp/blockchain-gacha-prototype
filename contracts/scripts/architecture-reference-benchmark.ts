@@ -60,7 +60,7 @@ const subEvents = await publicClient.getContractEvents({
 });
 const subId = subEvents[0]?.args.subId;
 if (subId === undefined) throw new Error("Local Chainlink mock subscription was not created.");
-await coordinator.write.fundSubscription([subId, 100n * 10n ** 18n]);
+// The local mock bills each fulfillment from the subscription; fund enough for all 120 draws.\nawait coordinator.write.fundSubscription([subId, 10_000n * 10n ** 18n]);
 
 const gacha = await viem.deployContract("GachaAuditDraw", [
   admin.account.address,
