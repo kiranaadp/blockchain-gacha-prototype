@@ -1,0 +1,140 @@
+{
+  "evidence_record": "E1-E5 MySQL/InnoDB scenario-level results",
+  "source_snapshot_commit": "953dd46e8faba7e444d804e3bc1bb7ddd0480726",
+  "date": "2026-12-14",
+  "database": "MySQL 8.4 / InnoDB",
+  "test_configuration": "backend/phpunit.mysql.xml",
+  "ci_validation": {
+    "run_id": 49218987808,
+    "run_number": 76,
+    "url": "https://github.com/kiranaadp/blockchain-gacha-prototype/actions/runs/49218987808",
+    "conclusion": "success",
+    "mysql_test_class_count": 3,
+    "mysql_assertions": 983
+  },
+  "evidence_character": "Aggregated outcomes asserted by the integration test suite. The test code does not persist every HTTP response body or a per-worker JSON trace as a separate raw-data file; these entries are therefore structured scenario-level records, not raw packet captures.",
+  "scenarios": [
+    {
+      "id": "E1",
+      "name": "Duplicate settlement webhook",
+      "source_file": "backend/tests/Integration/MySql/MidtransWebhookMySqlTest.php",
+      "test_method": "test_one_hundred_duplicate_settlement_webhooks_credit_mysql_wallet_exactly_once",
+      "workload": {
+        "repeated_posts": 100,
+        "endpoint": "/api/v1/webhooks/midtrans",
+        "identical_signed_settlement_payload": true,
+        "provider_status_api": "mocked with Http::fake",
+        "database": "MySQL 8.4 / InnoDB"
+      },
+      "observed_asserted_outcomes": {
+        "http_200_responses": 100,
+        "already_processed_false": 1,
+        "already_processed_true": 99,
+        "payment_order_status": "SETTLED",
+        "wallet_available_balance_before_idr": 0,
+        "wallet_available_balance_after_idr": 10000,
+        "wallet_reserved_balance_after_idr": 0,
+        "topup_credit_ledger_rows": 1,
+        "webhook_event_rows": 1,
+        "status_api_mock_calls": 100
+      },
+      "boundary": "100 endpoint replays against a mocked provider Status API; not 100 live Midtrans settlements."
+    },
+    {
+      "id": "E2",
+      "name": "Insufficient-balance reservation attempts",
+      "source_file": "backend/tests/Integration/MySql/WalletLedgerConcurrencyTest.php",
+      "test_method": "test_wallet_reservations_preserve_balance_invariants_under_mysql_concurrency",
+      "workload": {
+        "attempts": 100,
+        "amount_per_attempt_idr": 10000,
+        "initial_available_balance_idr": 5000
+      },
+      "observed_asserted_outcomes": {
+        "rejected_attempts": 100,
+        "available_balance_after_idr": 5000,
+        "reserved_balance_after_idr": 0,
+        "wallet_ledger_rows": 0
+      }
+    },
+    {
+      "id": "E3",
+      "name": "Concurrent reservations against Rp10,000",
+      "source_file": "backend/tests/Integration/MySql/WalletLedgerConcurrencyTest.php",
+      "test_method": "test_wallet_reservations_preserve_balance_invariants_under_mysql_concurrency",
+      "workload": {
+        "_groups": 30,
+        "workers_per_group": 10,
+        "initial_available_balance_per_group_idr": 10000,
+        "reservation_amount_idr": 10000
+      },
+      "observed_asserted_outcomes": {
+        "reservations_per_group": 1,
+        "insufficient_balance_results_per_group": 9,
+        "available_balance_after_per_group_idr": 0,
+        "reserved_balance_after_per_group_idr": 10000,
+        "reserve_ledger_rows_per_group": 1
+      },
+      "boundary": "Independent PHP worker processes and MySQL connections; outcomes are asserted per group."
+    },
+    {
+      "id": "E4",
+      "name": "Concurrent reservations against Rp50,000",
+      "source_file": "backend/tests/Integration/MySql/WalletLedgerConcurrencyTest.php",
+      "test_method": "test_wallet_reservations_preserve_balance_invariants_under_mysql_concurrency",
+      "workload": {
+        "groups": 30,
+        "workers_per_group": 10,
+        "initial_available_balance_per_group_idr": 50000,
+        "reservation_amount_idr": 10000
+      },
+      "observed_asserted_outcomes": {
+        "reservations_per_group": 5,
+        "insufficient_balance_results_per_group": 5,
+        "available_balance_after_per_group_idr": 0,
+        "reserved_balance_after_per_group_idr": 50000,
+        "reserve_ledger_rows_per_group": 5
+      },
+      "boundary": "Independent PHP worker processes and MySQL connections; outcomes are asserted per group."
+    },
+    {
+      "id": "E5",
+      "name": "Concurrent duplicate Pull ID and idempotency key",
+      "source_file": "backend/tests/Integration/MySql/WalletLedgerConcurrencyTest.php",
+      "test_method": "test_wallet_reservations_preserve_balance_invariants_under_mysql_concurrency",
+      "workload": {
+        "groups": 30,
+        "workers_per_group": 10,
+        "initial_available_balance_per_group_idr": 10000,
+        "shared_pull_id_within_group": true,
+        "shared_idempotency_key_within_group": true,
+        "reservation_amount_idr": 10000
+      },
+      "observed_asserted_outcomes": {
+        "reserved_responses_per_group": 10,
+        "distinct_ledger_entries_returned_per_group": 1,
+        "available_balance_after_per_group_idr": 0,
+        "reserved_balance_after_per_group_idr": 10000,
+        "reserve_ledger_rows_per_group": 1
+      },
+      "boundary": "All workers in a group return the same ledger entry; a separate deadlock/retry count was not recorded."
+    }
+  ],
+  "additional_control": {
+    "name": "Normal single reservation",
+    "source_file": "backend/tests/Integration/MySql/WalletLedgerConcurrencyTest.php",
+    "workload": "One Rp10,000 reservation against an initial Rp10,000 balance.",
+    "observed_asserted_outcomes": {
+      "available_balance_after_idr": 0,
+      "reserved_balance_after_idr": 10000,
+      "reserve_ledger_rows": 1
+    }
+  },
+  "not_recorded": [
+    "Per-request HTTP response body dumps as a separate raw file",
+    "Per-worker JSON traces",
+    "Deadlock count",
+    "Retry count",
+    "Deadlock recovery rate"
+  ]
+}
