@@ -166,3 +166,34 @@ For the next code/evidence work:
 - **Latest CI validation of that snapshot:** [Run #19](https://github.com/kiranaadp/blockchain-gacha-prototype/actions/runs/49116801701).
 
 Keep this distinction in future evidence tables and manuscript references. Do not rewrite historical experiment records; add new dated records for every new test run.
+
+
+## Addendum — Extended pre-submission verification (14 December 2026)
+
+This addendum records evidence added on the separate branch `research/mysql-concurrency-tests`; it does not change the historical `main` baseline described above.
+
+### MySQL/InnoDB and webhook replay
+
+- GitHub Actions [Run #25](https://github.com/kiranaadp/blockchain-gacha-prototype/actions/runs/49211340840) completed with all three jobs successful.
+- The dedicated MySQL 8.4/InnoDB suite completed with `OK (2 tests, 966 assertions)`.
+- It retains the existing independent-process concurrency cases: 100 insufficient-balance attempts; 30 groups of ten competing workers against IDR 10,000 and IDR 50,000; and 30 groups of ten duplicate Pull ID/idempotency-key retries.
+- It adds 100 sequential synthetic settlement webhook POST replays through the Laravel endpoint. The Midtrans Status API response is mocked; all 100 responses succeeded and exactly one IDR 10,000 TOPUP_CREDIT was created in MySQL.
+- This 100-replay case is not 100 live Midtrans Sandbox transactions or provider-originated webhook deliveries. The separate BCA VA Sandbox experiment remains one actual settlement with two manual webhook replays.
+
+### Local prize-mapping distribution
+
+- A reproducible 10,000-vector experiment was added at `contracts/scripts/evaluate-prize-distribution.mjs` and executed in CI.
+- For the local v2 reference weights 50/30/15/5, observed counts were 4,990 / 3,071 / 1,441 / 498. Pearson chi-square was 4.029 with 3 degrees of freedom and approximate p = 0.25834963.
+- Inputs are deterministic SHA-256-derived test vectors, not Chainlink VRF outputs. The result is not proof of fairness or unpredictability and does not describe the currently active Base Sepolia configuration. Details: [prize-mapping-distribution.md](evidence/prize-mapping-distribution.md).
+
+### Remaining work not evidenced
+
+1. 30–50 repeated live Base Sepolia VRF draws and their latency distribution.
+2. Integrated payment-to-draw repetitions using the exact balance credited by the same BCA VA Sandbox settlement.
+3. A traceable per-pull cost model. It requires complete Base request receipt fees (including L1 data fee), isolated Chainlink subscription billing deltas, and explicit production assumptions; testnet token amounts are not production Rupiah costs.
+4. Equivalent empirical benchmarks for database-only, commit-reveal, and hybrid approaches. The current baseline comparison remains qualitative.
+5. Participant-based usability evaluation; no participant data has been collected.
+6. QRIS successful Sandbox settlement.
+7. Physical ESP32, actuator, and sensor testing remains excluded from the present work by the author’s instruction.
+
+A repeatable live VRF batch runner and procedure are available at `contracts/scripts/testnet-vrf-batch.ts` and [vrf-repeat-experiment-procedure.md](evidence/vrf-repeat-experiment-procedure.md). The runner has not been executed because it requires the authorized relayer key and funded VRF subscription.
