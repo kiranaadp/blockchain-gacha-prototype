@@ -1,6 +1,6 @@
 # Pre-registered Comparative Benchmark Protocol
 
-**Status:** reproducible benchmark runners added; the first measured CI run is pending. The harness distinguishes MySQL application/database timing from local EVM transaction timing.
+**Status:** the database-only baseline has completed 100 measured MySQL trials in CI. The commit-reveal/hybrid local EVM runner is still being corrected and has not produced a publishable dataset. The harness distinguishes MySQL application/database timing from local EVM transaction timing.
 
 ## Research question
 
@@ -39,7 +39,7 @@ Compare three approaches for recording and verifying a paid gacha draw:
 - Report all failed/timeout attempts; do not discard outliers without a predeclared reason.
 - Use paired or blocked comparisons where practical; report confidence intervals.
 - Do not claim the hybrid is faster or cheaper unless the measured boundary and cost basis are comparable.
-- The current repository contains no equivalent commit-reveal implementation or controlled baseline runner. Until those exist and are tested, retain only a qualitative architecture comparison in the paper.
+- The commit-reveal implementation is a minimal research reference, not a production system. Do not report cross-architecture rankings until its local EVM runner passes and timing boundaries are interpreted separately.
 
 
 ## Executable reference harness (added 14 December 2026)
@@ -57,3 +57,28 @@ Both runners are configured for 20 warm-up trials and 100 measured trials per ar
 These are **local reference measurements**, not a claim about live Base Sepolia latency, Chainlink VRF billing, fiat payment processing, or production throughput. Database-only is a MySQL transaction measurement. Commit-reveal and hybrid timings are local simulated-EVM measurements. Do not collapse the three numbers into one ranking or imply equivalent trust guarantees. The commit-reveal contract is a minimal comparison model and has a reveal-withholding liveness risk; it is not a production implementation.
 
 The CI job uploads both raw JSON files as part of `playwright-e2e-artifacts`. No numeric benchmark result should be reported until the CI benchmark step completes successfully and the JSON artifacts have been inspected.
+
+
+## Initial database-only CI result (14 December 2026)
+
+Run [#50](https://github.com/kiranaadp/blockchain-gacha-prototype/actions/runs/49216807887), job "Backend Laravel + Real TCP MQTT Broker", successfully executed the database-only benchmark after 20 warm-up and 100 measured draws.
+
+**Environment:** PHP 8.4.28; MySQL 8.4.13; InnoDB; REPEATABLE-READ.
+
+| Metric | Result |
+|---|---:|
+| Measured samples | 100 |
+| Mean | 4.180 ms |
+| Median | 2.802 ms |
+| P95 | 10.977 ms |
+| Minimum | 2.577 ms |
+| Maximum | 49.696 ms |
+| Standard deviation | 6.235 ms |
+
+Integrity checks passed: 120 total wallet reservations (20 warm-up + 100 measured), 120 ledger rows, 120 audit rows; initial available balance Rp1,200,000, final available Rp0, final reserved Rp1,200,000. The timing includes the Laravel wallet-ledger reservation service, PHP `random_int` prize selection, and private audit insertion in one MySQL transaction. It excludes HTTP, payment provider, blockchain, VRF, and physical device.
+
+This is **one CI-run reference baseline**, not a universal database latency or production throughput claim. It should not be compared directly to a testnet or EVM request-to-fulfillment time. The overall Run #50 is marked failed because the EVM mock benchmark failed; only the preceding MySQL benchmark step passed.
+
+## EVM reference benchmark status
+
+The initial EVM benchmark attempts exposed a bug in the script: an escaped literal newline caused the mock-subscription funding call to remain inside a line comment. This has been fixed, and the script now verifies the funded LINK balance and registered consumer before starting trials. The next CI run must pass all 100 measured trials per EVM architecture before their results are added here.
