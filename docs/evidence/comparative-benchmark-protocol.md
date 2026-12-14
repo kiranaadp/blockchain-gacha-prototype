@@ -6,7 +6,7 @@
 
 Compare three approaches for recording and verifying a paid gacha draw:
 
-1. **Database-only baseline:** one relational transaction reserves the wallet amount, stores a draw request and prize result, and writes an append-only audit row. Randomness is supplied by a server-side CSPRNG; this baseline is not cryptographically verifiable by the player.
+1. **Database-only baseline:** one relational transaction calls the production wallet reservation service, selects a prize with the server-side PHP CSPRNG, and writes a trial row to a temporary MySQL audit table. This is a narrow database transaction baseline, not a complete player workflow or a durable audit-log implementation. Randomness is not cryptographically verifiable by the player.
 2. **Commit-reveal baseline:** a server commits to a hash of a secret before the draw; after the draw it reveals the secret and derives the result. The benchmark must implement timeout/abort handling and record reveal verification. This baseline has different trust assumptions from VRF.
 3. **Hybrid KapsulChain:** Laravel/MySQL handles fiat payment and wallet accounting; the contract verifies signed authorization, records the draw, requests Chainlink VRF, and emits an auditable fulfillment event.
 
