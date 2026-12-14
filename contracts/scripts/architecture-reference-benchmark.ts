@@ -16,6 +16,15 @@ const percentile = (values: number[], p: number): number | null => {
   const sorted = [...values].sort((a, b) => a - b);
   return sorted[Math.max(0, Math.min(sorted.length - 1, Math.ceil(p / 100 * sorted.length) - 1))];
 };
+const median = (values: number[]): number | null => {
+  if (values.length === 0) return null;
+  const sorted = [...values].sort((a, b) => a - b);
+  const middle = Math.floor(sorted.length / 2);
+  const value = sorted.length % 2 === 0
+    ? (sorted[middle - 1] + sorted[middle]) / 2
+    : sorted[middle];
+  return Number(value.toFixed(3));
+};
 const summarize = (values: number[]) => {
   if (values.length === 0) return { count: 0, mean: null, median: null, p95: null, min: null, max: null, stddev: null };
   const mean = values.reduce((sum, value) => sum + value, 0) / values.length;
@@ -23,7 +32,7 @@ const summarize = (values: number[]) => {
   return {
     count: values.length,
     mean: Number(mean.toFixed(3)),
-    median: percentile(values, 50),
+    median: median(values),
     p95: percentile(values, 95),
     min: Number(Math.min(...values).toFixed(3)),
     max: Number(Math.max(...values).toFixed(3)),
