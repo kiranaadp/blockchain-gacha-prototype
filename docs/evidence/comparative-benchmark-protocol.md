@@ -56,28 +56,8 @@ Both runners are configured for 20 warm-up trials and 100 measured trials per ar
 
 These are **local reference measurements**, not a claim about live Base Sepolia latency, Chainlink VRF billing, fiat payment processing, or production throughput. Database-only is a MySQL transaction measurement. Commit-reveal and hybrid timings are local simulated-EVM measurements. Do not collapse the three numbers into one ranking or imply equivalent trust guarantees. The commit-reveal contract is a minimal comparison model and has a reveal-withholding liveness risk; it is not a production implementation.
 
-The CI job uploads both raw JSON files as part of `playwright-e2e-artifacts`. No numeric benchmark result should be reported until the CI benchmark step completes successfully and the JSON artifacts have been inspected.
+The CI job uploads both raw JSON files as part of `playwright-e2e-artifacts`. The Run #52 artifact was inspected and the observed local reference results are recorded below. Do not interpret them as live-testnet or production measurements.
 
-
-## Initial database-only CI result (14 December 2026)
-
-Run [#50](https://github.com/kiranaadp/blockchain-gacha-prototype/actions/runs/49216807887), job "Backend Laravel + Real TCP MQTT Broker", successfully executed the database-only benchmark after 20 warm-up and 100 measured draws.
-
-**Environment:** PHP 8.4.28; MySQL 8.4.13; InnoDB; REPEATABLE-READ.
-
-| Metric | Result |
-|---|---:|
-| Measured samples | 100 |
-| Mean | 4.180 ms |
-| Median | 2.802 ms |
-| P95 | 10.977 ms |
-| Minimum | 2.577 ms |
-| Maximum | 49.696 ms |
-| Standard deviation | 6.235 ms |
-
-Integrity checks passed: 120 total wallet reservations (20 warm-up + 100 measured), 120 ledger rows, 120 audit rows; initial available balance Rp1,200,000, final available Rp0, final reserved Rp1,200,000. The timing includes the Laravel wallet-ledger reservation service, PHP `random_int` prize selection, and private audit insertion in one MySQL transaction. It excludes HTTP, payment provider, blockchain, VRF, and physical device.
-
-This is **one CI-run reference baseline**, not a universal database latency or production throughput claim. It should not be compared directly to a testnet or EVM request-to-fulfillment time. The overall Run #50 is marked failed because the EVM mock benchmark failed; only the preceding MySQL benchmark step passed.
 
 ## Measured CI reference results (14 December 2026)
 
@@ -103,8 +83,19 @@ The two EVM baselines ran on the same local Hardhat OP-EVM simulator. The VRF co
 - The hybrid path verifies the actual KapsulChain authorization/contract route but mocks the VRF coordinator. These results are execution references, not a proof of live VRF behavior or a security-equivalent comparison.
 - No Rupiah cost is derived from the local gas figures. Live per-draw cost requires a real Base Sepolia batch and coordinator payment/subscription reconciliation plus dated ETH/LINK-to-IDR rates.
 
-The full local raw sample arrays are preserved in the CI artifact. This section should be replaced or extended after independent reruns under controlled hardware and, separately, after a live testnet experiment.
+The full local raw sample arrays are preserved in the CI artifact. The figures below are from one GitHub-hosted runner environment and should be independently repeated on controlled hardware before being treated as stable system characteristics.
 
-## EVM reference benchmark status
+### 95% confidence intervals for mean latency
 
-The initial EVM benchmark attempts exposed a bug in the script: an escaped literal newline caused the mock-subscription funding call to remain inside a line comment. This has been fixed, and the script now verifies the funded LINK balance and registered consumer before starting trials. The next CI run must pass all 100 measured trials per EVM architecture before their results are added here.
+The following two-sided 95% Student-t intervals are calculated from the 100 raw samples in each path. They describe the mean within this CI-run environment, not run-to-run variation across machines:
+
+| Reference path | Mean (ms) | 95% CI for mean (ms) |
+|---|---:|---:|
+| Database-only | 3.835 | [3.120, 4.550] |
+| Commit-reveal reference | 2.739 | [2.702, 2.775] |
+| Hybrid VRF reference | 4.582 | [4.515, 4.649] |
+
+Because commit-reveal and hybrid samples were interleaved by matched trial index on the same local EVM, the paired hybrid-minus-commit-reveal latency difference was 1.843 ms (95% paired t interval [1.786, 1.900], n=100). This is a local simulator comparison between two different protocol paths; it does not estimate a live Base Sepolia VRF delay.
+
+
+
