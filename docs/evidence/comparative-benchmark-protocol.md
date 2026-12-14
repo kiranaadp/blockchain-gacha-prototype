@@ -1,6 +1,6 @@
 # Pre-registered Comparative Benchmark Protocol
 
-**Status:** the database-only baseline has completed 100 measured MySQL trials in CI. The commit-reveal/hybrid local EVM runner is still being corrected and has not produced a publishable dataset. The harness distinguishes MySQL application/database timing from local EVM transaction timing.
+**Status:** all three reference runners completed 100 measured samples each (after 20 warm-ups) in CI Run #52. The database-only transaction, local commit-reveal, and local hybrid-EVM timing boundaries are reported separately; they are not a single apples-to-apples latency ranking.
 
 ## Research question
 
@@ -78,6 +78,32 @@ Run [#50](https://github.com/kiranaadp/blockchain-gacha-prototype/actions/runs/4
 Integrity checks passed: 120 total wallet reservations (20 warm-up + 100 measured), 120 ledger rows, 120 audit rows; initial available balance Rp1,200,000, final available Rp0, final reserved Rp1,200,000. The timing includes the Laravel wallet-ledger reservation service, PHP `random_int` prize selection, and private audit insertion in one MySQL transaction. It excludes HTTP, payment provider, blockchain, VRF, and physical device.
 
 This is **one CI-run reference baseline**, not a universal database latency or production throughput claim. It should not be compared directly to a testnet or EVM request-to-fulfillment time. The overall Run #50 is marked failed because the EVM mock benchmark failed; only the preceding MySQL benchmark step passed.
+
+## Measured CI reference results (14 December 2026)
+
+[GitHub Actions Run #52](https://github.com/kiranaadp/blockchain-gacha-prototype/actions/runs/49218175388) successfully completed the backend benchmark job. Each architecture had 20 warm-up trials and 100 measured samples. The raw JSON files were uploaded in artifact [playwright-e2e-artifacts](https://github.com/kiranaadp/blockchain-gacha-prototype/actions/runs/49218175388/artifacts/16719154343).
+
+### Latency and gas observations
+
+| Reference path | Timing boundary | n | Mean (ms) | Median (ms) | P95 (ms) | Min (ms) | Max (ms) | Std. dev. (ms) | Mean gas units | Median gas | P95 gas |
+|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| Database-only | One MySQL transaction: wallet reserve + PHP CSPRNG mapping + temporary audit insert | 100 | 3.835 | 3.349 | 3.785 | 2.844 | 29.825 | 3.586 | — | — | — |
+| Commit-reveal reference | Local EVM: commit + player seed + reveal, including receipt waits and reveal-state verification | 100 | 2.739 | 2.738 | 3.052 | 2.373 | 3.701 | 0.184 | 315,825.43 | 315,496 | 316,762 |
+| Hybrid VRF reference | Local EVM: EIP-712-authorized requestDraw to local mock coordinator fulfillment, including receipt waits and prize-preview verification | 100 | 4.582 | 4.559 | 5.069 | 4.018 | 6.128 | 0.336 | 539,720.9 | 539,623 | 540,059 |
+
+The database-only environment was PHP 8.4.28, MySQL 8.4.13, InnoDB, REPEATABLE-READ. It passed its internal conservation checks: 120 total reservations (20 warm-ups plus 100 measured), 120 reserve-ledger rows, 120 audit rows, initial available Rp1,200,000, final available Rp0, and final reserved Rp1,200,000.
+
+The two EVM baselines ran on the same local Hardhat OP-EVM simulator. The VRF consumer used the repository's local Chainlink VRF v2.5 mock. It did not use Base Sepolia, an external RPC, real VRF randomness, or live subscription billing.
+
+### Correct interpretation
+
+- These numbers characterize the implemented reference timing boundaries in this CI environment only. In particular, the 3.835 ms database-only value is one database transaction; the EVM values include local transaction submissions/receipt waits and, for hybrid, local mock fulfillment. The database result must **not** be ranked directly against the EVM results as if both covered the same end-to-end work.
+- Within the local EVM harness, the commit-reveal reference used three transactions and averaged 315,825 gas units; the hybrid reference used two transactions and averaged 539,721 gas units. The local hybrid reference therefore used more simulated gas and had a longer measured request-to-mock-fulfillment interval in this harness. This is not evidence that live VRF on Base Sepolia is slower or more expensive; external coordinator service, RPC, block cadence, network and subscription billing are absent.
+- Commit-reveal is a minimal research reference, not an equivalent secure production baseline. The committer can withhold the reveal, creating a liveness/trust weakness. Its lower local gas and timing must be interpreted together with that weaker trust assumption.
+- The hybrid path verifies the actual KapsulChain authorization/contract route but mocks the VRF coordinator. These results are execution references, not a proof of live VRF behavior or a security-equivalent comparison.
+- No Rupiah cost is derived from the local gas figures. Live per-draw cost requires a real Base Sepolia batch and coordinator payment/subscription reconciliation plus dated ETH/LINK-to-IDR rates.
+
+The full local raw sample arrays are preserved in the CI artifact. This section should be replaced or extended after independent reruns under controlled hardware and, separately, after a live testnet experiment.
 
 ## EVM reference benchmark status
 
