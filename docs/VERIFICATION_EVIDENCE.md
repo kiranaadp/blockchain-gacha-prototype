@@ -392,7 +392,7 @@ Any resulting figure is an indicative testnet cost under the supplied FX assumpt
 
 ### D. Comparative and usability study preparation
 
-Pre-registered methods are documented in `docs/evidence/comparative-benchmark-protocol.md` and `docs/evidence/usability-evaluation-protocol.md`. No comparative measurements or participant responses have yet been collected. The benchmark protocol explicitly distinguishes the trust models and timing boundaries of database-only, commit-reveal, and hybrid designs. The usability protocol includes tasks, consent/data-minimization safeguards, and SUS scoring; it does not contain fabricated participant results.
+Pre-registered methods are documented in `docs/evidence/comparative-benchmark-protocol.md` and `docs/evidence/usability-evaluation-protocol.md`. One database-only baseline has now been measured in CI (20 warm-ups + 100 measured MySQL/InnoDB transactions). The commit-reveal and hybrid local-EVM measurements are still awaiting a passing benchmark run. No participant responses have been collected. The benchmark protocol explicitly distinguishes the trust models and timing boundaries of database-only, commit-reveal, and hybrid designs. The usability protocol includes tasks, consent/data-minimization safeguards, and SUS scoring; it does not contain fabricated participant results.
 
 
 ### E. Manual live integrated run
@@ -426,7 +426,9 @@ A repeatable local benchmark has been added:
 - `contracts/scripts/architecture-reference-benchmark.ts`: paired commit-reveal and hybrid EVM paths using a local Chainlink VRF coordinator mock.
 - CI is configured for 20 warm-ups and 100 measured samples per path and uploads the raw JSON outputs in the Playwright artifact.
 
-The benchmark is designed to separate the MySQL transaction timing boundary from local EVM timing. It must not be cited as a live-testnet or production performance comparison. Numeric local results are to be reported only after the new CI run validates both runners and the JSON outputs are checked. Live VRF fee, RPC and subscription costs are not part of this local benchmark.
+The benchmark is designed to separate the MySQL transaction timing boundary from local EVM timing. The database-only benchmark passed in [Run #50](https://github.com/kiranaadp/blockchain-gacha-prototype/actions/runs/49216807887) with 100 measured samples: mean 4.180 ms, median 2.802 ms, P95 10.977 ms, min 2.577 ms, max 49.696 ms, standard deviation 6.235 ms. Environment: PHP 8.4.28, MySQL 8.4.13, InnoDB, REPEATABLE-READ. Integrity passed: 120 total reservations/ledger rows/audit rows including warm-ups, available balance Rp0 and reserved balance Rp1,200,000 from an initial Rp1,200,000. This timing covers the Laravel wallet reservation service, PHP CSPRNG mapping, and temporary audit insert in one MySQL transaction; it excludes HTTP, payment, blockchain, and VRF. It is one CI-environment reference, not production throughput.
+
+The local EVM runner was previously blocked because the mock-subscription funding call was accidentally commented by a literal escaped newline. This code defect has been corrected and an explicit balance/consumer assertion added; the latest rerun is pending. Do not publish commit-reveal or hybrid numbers until that run passes and raw JSON results are inspected. None of these local benchmarks measures live Base Sepolia latency, VRF billing, RPC delay, or production cost.
 
 ### D. Usability study materials
 
@@ -435,3 +437,20 @@ The participant pack, consent language, facilitator instructions, seven task sce
 ### E. Remaining live evidence boundary
 
 A live Midtrans-to-Base-Sepolia integrated payment-to-draw run, complete per-draw VRF fee attribution, and real participant usability results remain unverified. Physical ESP32 actuator/sensor testing remains excluded from the requested scope.
+
+
+## 12. Additional evidence and protocol updates (14 December 2026)
+
+### A. VRF billing evidence
+
+The live VRF batch runner now records the coordinator's `RandomWordsFulfilled` event fields: request ID, subscription ID, `payment`, `nativePayment`, and `success`. The cost analyzer requires successful coordinator billing events and exact reconciliation between `payment` and the matching LINK/native subscription balance delta. It marks any sample with missing receipts, unrelated subscription activity, or a mismatch as incomplete. The request transaction's gas plus Base L1 fee is converted separately; the fulfillment receipt remains an operator/network audit field and is not added again to consumer billing when the coordinator subscription payment is used. A synthetic CI self-test covers LINK/native billing, mismatch rejection, and median arithmetic; the fixtures are not research observations.
+
+Official Chainlink documentation explains that subscription VRF charges are finalized after fulfillment and that only the actual consumed amount is deducted from the subscription; the minimum subscription balance is a required buffer rather than the fee for each draw: https://docs.chain.link/vrf/v2-5/overview/subscription.
+
+### B. Live integrated payment-to-VRF reconciler
+
+`backend/scripts/verify_live_payment_to_vrf.php` provides a read-only check for the same Midtrans order, user, wallet, top-up ledger entry, pull reservation, outbox record, Base Sepolia DrawRecord, fulfillment transaction hash, request ID, and wallet-ledger balance reconciliation. This script does not trigger payment or submit a draw. It must be run only after a real Sandbox settlement and live VRF fulfillment in the same wallet. The integrated live run has not yet been performed.
+
+### C. Usability participant pack
+
+The Indonesian participant pack now contains participant information, consent, researcher contact and data-retention fields, facilitator instructions, seven task scenarios, SUS items, and the requirement for institutional ethics approval when applicable. The anonymized CSV contains blank records only. No human participant has been recruited or surveyed; no usability score is claimed.
