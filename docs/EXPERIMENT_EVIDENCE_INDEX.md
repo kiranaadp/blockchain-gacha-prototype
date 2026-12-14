@@ -13,11 +13,11 @@ The structured scenario-level result record is available in [e1-e5-mysql-scenari
 
 | ID | Experiment | Workload and asserted result | Primary source |
 |---|---|---|---|
-| E1 | Duplicate settlement webhook | 100 identical signed settlement POSTs; all HTTP 200; one response marked new processing, 99 marked already processed; one Rp10,000 TOPUP_CREDIT; one webhook-event row; wallet available balance Rp0 to Rp10,000. Provider Status API is mocked. | [MidtransWebhookMySqlTest.php](../../backend/tests/Integration/MySql/MidtransWebhookMySqlTest.php) |
-| E2 | Insufficient-balance attempts | 100 attempts to reserve Rp10,000 against Rp5,000; all rejected; available balance remains Rp5,000; reserved balance remains Rp0; no ledger row. | [WalletLedgerConcurrencyTest.php](../../backend/tests/Integration/MySql/WalletLedgerConcurrencyTest.php) |
-| E3 | Concurrent reservations, Rp10,000 | 30 groups of 10 independent PHP workers; each group produces one reservation and nine insufficient-balance results; final available Rp0, reserved Rp10,000, one reserve-ledger row. | [WalletLedgerConcurrencyTest.php](../../backend/tests/Integration/MySql/WalletLedgerConcurrencyTest.php) and [worker](../../backend/tests/Support/mysql-wallet-concurrency-worker.php) |
-| E4 | Concurrent reservations, Rp50,000 | 30 groups of 10 independent PHP workers; each group produces five reservations and five insufficient-balance results; final available Rp0, reserved Rp50,000, five reserve-ledger rows. | [WalletLedgerConcurrencyTest.php](../../backend/tests/Integration/MySql/WalletLedgerConcurrencyTest.php) and [worker](../../backend/tests/Support/mysql-wallet-concurrency-worker.php) |
-| E5 | Duplicate Pull ID | 30 groups of 10 independent workers reuse one Pull ID and idempotency key per group; all ten responses return the same ledger entry; one Rp10,000 reservation and one reserve-ledger row per group. | [WalletLedgerConcurrencyTest.php](../../backend/tests/Integration/MySql/WalletLedgerConcurrencyTest.php) and [worker](../../backend/tests/Support/mysql-wallet-concurrency-worker.php) |
+| E1 | Duplicate settlement webhook | 100 identical signed settlement POSTs; all HTTP 200; one response marked new processing, 99 marked already processed; one Rp10,000 TOPUP_CREDIT; one webhook-event row; wallet available balance Rp0 to Rp10,000. Provider Status API is mocked. | [MidtransWebhookMySqlTest.php](../backend/tests/Integration/MySql/MidtransWebhookMySqlTest.php) |
+| E2 | Insufficient-balance attempts | 100 attempts to reserve Rp10,000 against Rp5,000; all rejected; available balance remains Rp5,000; reserved balance remains Rp0; no ledger row. | [WalletLedgerConcurrencyTest.php](../backend/tests/Integration/MySql/WalletLedgerConcurrencyTest.php) |
+| E3 | Concurrent reservations, Rp10,000 | 30 groups of 10 independent PHP workers; each group produces one reservation and nine insufficient-balance results; final available Rp0, reserved Rp10,000, one reserve-ledger row. | [WalletLedgerConcurrencyTest.php](../backend/tests/Integration/MySql/WalletLedgerConcurrencyTest.php) and [worker](../backend/tests/Support/mysql-wallet-concurrency-worker.php) |
+| E4 | Concurrent reservations, Rp50,000 | 30 groups of 10 independent PHP workers; each group produces five reservations and five insufficient-balance results; final available Rp0, reserved Rp50,000, five reserve-ledger rows. | [WalletLedgerConcurrencyTest.php](../backend/tests/Integration/MySql/WalletLedgerConcurrencyTest.php) and [worker](../backend/tests/Support/mysql-wallet-concurrency-worker.php) |
+| E5 | Duplicate Pull ID | 30 groups of 10 independent workers reuse one Pull ID and idempotency key per group; all ten responses return the same ledger entry; one Rp10,000 reservation and one reserve-ledger row per group. | [WalletLedgerConcurrencyTest.php](../backend/tests/Integration/MySql/WalletLedgerConcurrencyTest.php) and [worker](../backend/tests/Support/mysql-wallet-concurrency-worker.php) |
 
 A separate normal single-reservation control is also present in `WalletLedgerConcurrencyTest.php`: one Rp10,000 reservation against an initial Rp10,000 balance leaves available Rp0, reserved Rp10,000, and one reserve-ledger row.
 
@@ -25,7 +25,7 @@ A separate normal single-reservation control is also present in `WalletLedgerCon
 
 The tests assert the outcomes above, and the CI run records whether the test suite passed. The current test implementation does **not** persist all 100 HTTP response bodies or every worker response as separate raw JSON/CSV logs. The JSON file linked above is a structured scenario-level record derived from the assertions and test source, not a packet capture or raw response archive. Deadlock counts, retry counts, and deadlock-recovery rates were not separately recorded.
 
-The dedicated MySQL test configuration is [phpunit.mysql.xml](../../backend/phpunit.mysql.xml). The relevant CI validation is [CI Run #76](https://github.com/kiranaadp/blockchain-gacha-prototype/actions/runs/49218987808), which completed successfully for the three workflow jobs.
+The dedicated MySQL test configuration is [phpunit.mysql.xml](../backend/phpunit.mysql.xml). The relevant CI validation is [CI Run #76](https://github.com/kiranaadp/blockchain-gacha-prototype/actions/runs/49218987808), which completed successfully for the three workflow jobs.
 
 ## 2. Base Sepolia draw trace
 
@@ -68,7 +68,7 @@ This is Sandbox evidence, not a real-money production transaction. The Sandbox s
 | Evidence | Source |
 |---|---|
 | 10,000-vector deterministic prize distribution | [prize-mapping-distribution.md](evidence/prize-mapping-distribution.md) |
-| 100-sample local mapping consistency check and one earlier Base Sepolia script observation | [VERIFICATION_EVIDENCE.md](../VERIFICATION_EVIDENCE.md) |
+| 100-sample local mapping consistency check and one earlier Base Sepolia script observation | [VERIFICATION_EVIDENCE.md](VERIFICATION_EVIDENCE.md) |
 | Repeated live VRF runner procedure; no completed batch at baseline freeze | [vrf-repeat-experiment-procedure.md](evidence/vrf-repeat-experiment-procedure.md) |
 | Comparative local benchmark method and measurement boundaries | [comparative-benchmark-protocol.md](evidence/comparative-benchmark-protocol.md) |
 
