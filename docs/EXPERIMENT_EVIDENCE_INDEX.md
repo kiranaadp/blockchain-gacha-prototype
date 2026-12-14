@@ -27,9 +27,36 @@ The tests assert the outcomes above, and the CI run records whether the test sui
 
 The dedicated MySQL test configuration is [phpunit.mysql.xml](../backend/phpunit.mysql.xml). The relevant CI validation is [CI Run #76](https://github.com/kiranaadp/blockchain-gacha-prototype/actions/runs/49218987808), which completed successfully for the three workflow jobs.
 
-## 2. Base Sepolia draw trace
+## 2. Base Sepolia draw traces
 
-The browser-to-contract testnet draw is documented in [browser-vrf-testnet.md](evidence/browser-vrf-testnet.md) and can be checked using the identifiers below.
+The repository records two separate live Base Sepolia draw experiments. They used different Pull IDs and transaction pairs; their latency/evidence fields must not be conflated.
+
+### 2.1 Script-based live draw (the 6,839 ms observation)
+
+The script-based run is documented in Section 4.C of [VERIFICATION_EVIDENCE.md](VERIFICATION_EVIDENCE.md) and uses [testnet-vrf-draw.ts](../contracts/scripts/testnet-vrf-draw.ts).
+
+| Field | Recorded value |
+|---|---|
+| Network | Base Sepolia |
+| Chain ID | `84532` |
+| GachaAuditDraw contract | `0x9D4b4CcFa2BA944a3291dc2e810aE366A069b281` |
+| Pull ID | `0x32136aacd7e81a055f239b155ec5bb4573c4472c01575ee34f00d594a945b067` |
+| Request transaction | `0xde39ee9f9ff2572970a2ffea51f6192c12525b4b6238608526fb3ff0bf00d365` |
+| Request block | `70035790` |
+| VRF request ID | `43842953928185989558007632620490644191197404393656698400004176007063696359088` |
+| Fulfillment transaction | `0xdbd82b9f290765c49d3ec03a985597ba68aa75dbf0e9237a331263679642cbe2` |
+| Fulfillment block | `70035801` |
+| Random word | `18548086701671281845909981477542592940662529042367343027429996837769439303910` |
+| Prize ID | `0x9a8bfde2c7e3b3ba38c642f362cf7c08467e722902f42e727db5d263b3a4382d` |
+| Client-observed latency | `6,839 ms` |
+
+Explorer links: [request transaction](https://sepolia.basescan.org/tx/0xde39ee9f9ff2572970a2ffea51f6192c12525b4b6238608526fb3ff0bf00d365), [fulfillment transaction](https://sepolia.basescan.org/tx/0xdbd82b9f290765c49d3ec03a985597ba68aa75dbf0e9237a331263679642cbe2), and [deployed contract](https://sepolia.basescan.org/address/0x9D4b4CcFa2BA944a3291dc2e810aE366A069b281).
+
+The timer starts immediately before `requestDraw` submission and stops when the first polling cycle observes `FULFILLED`; it includes request receipt waiting and polling delay and stops before the contract-preview re-verification call. It is one client-observed interval, not a mean or service-level guarantee.
+
+### 2.2 Browser-based live draw
+
+The browser-to-contract testnet draw is documented in [browser-vrf-testnet.md](evidence/browser-vrf-testnet.md).
 
 | Field | Recorded value |
 |---|---|
